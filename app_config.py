@@ -15,7 +15,7 @@ from pathlib import Path
 
 APP_NAME = "Sky Auto Player"
 DEVELOPER = "Fernxel Studio"  # nhà phát triển + vận hành (logo assets/fernxel-*.png)
-APP_VERSION = "1.0.17"
+APP_VERSION = "1.0.18"
 REPO_URL = ""  # điền link GitHub sau khi public, GUI sẽ hiện nút "GitHub"
 
 # --- Tài khoản / code mở khoá Convert + Sửa nốt (máy chủ: server/license_server.py) ---

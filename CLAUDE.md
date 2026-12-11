@@ -208,7 +208,7 @@ tests/test_license.py → test máy chủ ↔ client thật: python -m unittest 
 build.bat           → Nuitka biên dịch gui.py sang mã máy native (chống dịch ngược: không còn .pyc để
                        decompile) → thư mục dist/SkyAutoPlayer/ (STANDALONE, không onefile: exe tự giải nén vào %TEMP%
                        hay bị antivirus / SmartScreen báo nhầm; Inno đã gói thành 1 file cài). .github/workflows/release.yml
-                       build khi push tag v* → SkyAutoPlayer-Setup.exe + SkyAutoPlayer-portable.zip.
+                       chỉ chạy tay (artifact kiểm tra, không có assets/sounds); Release GitHub đăng tay bản build trên máy của chủ app.
                        Nuitka tự đi theo import nên không cần liệt kê module.
                        Ký số: installer/sign_files.ps1 (signtool) ký mọi exe/dll/pyd chưa ký + Inno ký Setup/unins000 khi
                        có SKY_SIGN_THUMBPRINT | SKY_SIGN_PFX(+_PASSWORD) | SKY_SIGN_ARGS; không có thì chỉ cảnh báo

@@ -44,7 +44,7 @@
 ### Tải về & chạy
 
 **Cách 1 — trình cài đặt (khuyến nghị):**
-1. Vào trang [tải về](https://sky.hxnos.com/#/download) và tải `SkyAutoPlayer-Setup.exe` (trang có mã SHA-256 để kiểm tra file).
+1. Vào trang [tải về](https://sky.hxnos.com/#/download) và tải `SkyAutoPlayer-Setup.exe` (trang có mã SHA-256 để kiểm tra file), hoặc tải từ [GitHub Releases](https://github.com/Sownpka/Sky_tool/releases/latest).
 2. Mở file, **chọn ngôn ngữ cài đặt** (Tiếng Việt / English) rồi cài. App chạy đúng ngôn ngữ đã chọn. Cài theo người dùng (không cần quyền admin); `sheets\` và cài đặt nằm trong thư mục cài.
 3. **Tự cập nhật:** khi có bản mới, app hiện thông báo. Bấm **Cập nhật ngay** là app tự tải, cài rồi mở lại (bài hát và cài đặt vẫn giữ nguyên).
 
@@ -162,7 +162,7 @@ Build app: chạy `build.bat` (biên dịch bằng Nuitka sang mã máy native, 
 Tạo trình cài đặt: cài [Inno Setup](https://jrsoftware.org/isdl.php) 6.5+ rồi chạy `installer\build_installer.bat` → `dist\SkyAutoPlayer-Setup.exe`.
 Ký số (khuyến nghị, giảm cảnh báo SmartScreen / trình duyệt): đặt `SKY_SIGN_THUMBPRINT` (hoặc `SKY_SIGN_PFX` + `SKY_SIGN_PFX_PASSWORD`) trước khi build — cả hai script tự ký app, trình cài và trình gỡ. Chi tiết trong `installer\sign_files.ps1`.
 Phát hành bản cập nhật cho app đã cài: tăng `APP_VERSION` trong `app_config.py`, build lại, rồi chạy `installer\publish_update.ps1` (xem `server/README.md`).
-Đẩy tag `v*` (VD `v1.0.0`) lên GitHub, workflow sẽ tự build và tạo Release.
+Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases) được build bằng `build.bat` + `installer\build_installer.bat` trên máy có đủ tiếng mẫu `assets/sounds` (không kèm trong repo). Workflow GitHub Actions chỉ chạy tay để kiểm tra build (bản đó không có tiếng mẫu, app dùng tiếng tổng hợp).
 
 ---
 
@@ -196,7 +196,7 @@ Phát hành bản cập nhật cho app đã cài: tăng `APP_VERSION` trong `app
 
 ### Download & run
 
-**Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from the [download page](https://sky.hxnos.com/#/download) (it lists the SHA-256 so you can verify the file), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
+**Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from the [download page](https://sky.hxnos.com/#/download) (it lists the SHA-256 so you can verify the file) or from [GitHub Releases](https://github.com/Sownpka/Sky_tool/releases/latest), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
 When a new version is out, the app tells you — click **Update now** and it downloads, installs and reopens itself (your songs and settings are kept).
 
 SmartScreen may warn if the file is unsigned → **More info → Run anyway**.
