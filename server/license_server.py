@@ -86,6 +86,9 @@ Chợ sheet (market.py — creator, bán sheet, thưởng xin sheet, tiền gi�
     Sheet có giá: GET /api/community/sheets/<id> chỉ trả market.PREVIEW_SECONDS giây đầu ("preview": true),
     GET .../file → 402 payment_required (người đã mua tải qua /api/market/file).
 Trang web cộng đồng (repo riêng sky_web/site — xem find_web_dir): GET /  và  /static/<file>.
+Ảnh trên web (media.py, phục vụ từ máy chủ này nên CSP vẫn img-src 'self'):
+    GET /api/avatar/<tên>  → ảnh đại diện Google (tải lúc đăng nhập)    GET /api/cover/<id sheet>  → ảnh bìa tự tìm
+    Chưa có ảnh → 404 (web hiện ô chữ cái).
 Trang quản trị trên web (#/admin): POST /api/admin/... — xem web_admin.py (tài khoản trong data/web_admins.json
 + mã admin riêng, `admin.py web-admin-add`).
 """
@@ -104,16 +107,18 @@ import time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 from cryptography.hazmat.primitives import serialization
 
 import community
 import google_auth
+import media
 import market
 import payments
 import releases
 import web_admin
-from license_db import ORDER_PREFIX, LicenseDB, LicenseError, make_lease, valid_device_id
+from license_db import ORDER_PREFIX, USERNAME_RE, LicenseDB, LicenseError, make_lease, valid_device_id
 
 DATA_DIR = Path(os.environ.get("SKY_LICENSE_DATA", Path(__file__).resolve().parent / "data"))
 DB_PATH = DATA_DIR / "licenses.db"
@@ -127,6 +132,8 @@ OMR_PATH = DATA_DIR / "omr.json"          # bản tin gói đọc ảnh / PDF (a
 ADMINS_PATH = DATA_DIR / "web_admins.json"  # admin trang web + bản băm mã admin (admin.py web-admin-add)
 AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang admin
 GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
+AVATARS_DIR = DATA_DIR / "avatars"  # ảnh đại diện Google, tải lúc đăng nhập (media.py)
+COVERS_DIR = DATA_DIR / "covers"    # ảnh bìa bài hát máy chủ tự tìm (media.py)
 MAX_BODY = 4096
 MAX_IMAGE = 3 * 1024 * 1024  # ảnh sau khi giải base64; app đã thu nhỏ + nén JPEG trước khi gửi
 MAX_UPLOAD_BODY = MAX_IMAGE * 4 // 3 + 8192
@@ -188,7 +195,7 @@ IMAGE_TYPES = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"))
 RATE_WINDOW = 600  # giây
 RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/request_device": 5,
                "/auth/google": 30, "/api/auth/google": 30, "/api/auth/google-register": 10,
-               "/api/auth/google-link": 10,
+               "/api/auth/google-link": 10, "/api/avatar": 1200, "/api/cover": 1200,
                "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
                "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
                "/api/community/like": 120, "/api/community/liked": 120, "/api/community/report": 20,
@@ -251,8 +258,11 @@ class App:
                  payments_dir: Path = PAYMENTS_DIR, payment_path: Path = PAYMENT_PATH,
                  releases_dir: Path = RELEASES_DIR, update_path: Path = UPDATE_PATH, omr_path: Path = OMR_PATH,
                  admins_path: Path = ADMINS_PATH, audit_path: Path = AUDIT_PATH,
-                 google: google_auth.GoogleAuth | None = None, free_tools: bool = True):
+                 google: google_auth.GoogleAuth | None = None, free_tools: bool = True,
+                 avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR):
         self.db = db
+        self.avatars = media.AvatarStore(avatars_dir)
+        self.covers = media.CoverStore(covers_dir)
         # Từ 2026-12-11 Convert + Sửa nốt miễn phí: mọi tài khoản đăng nhập trên máy hợp lệ đều "licensed" →
         # bản app cũ (≤ 1.0.17, còn khoá) đăng nhập là tự mở khoá, không còn hiện mã QR mời trả tiền.
         # False = hành vi cũ (bán code / nâng cấp) — chỉ test luồng cũ dùng.
@@ -388,7 +398,27 @@ class App:
         except google_auth.GoogleError as exc:
             raise LicenseError(exc.code, 401) from None
         user = self.db.user_for_token(token)
+        self.avatars.save_async(user["id"], who.get("picture", ""))  # ảnh Google mới nhất làm avatar trên web
         return self._state(user["id"], user["username"], device_id, token)
+
+    def avatar(self, username: str) -> tuple[bytes, str] | None:
+        """GET /api/avatar/<tên> → ảnh đại diện (tài khoản bị khoá / chưa có ảnh → None)."""
+        if not USERNAME_RE.match(username or "") or self.db is None:
+            return None
+        user = self.db.find_user(username)
+        if not user or user["disabled"]:
+            return None
+        return self.avatars.get(user["id"])
+
+    def cover(self, sheet_id: str) -> tuple[bytes, str] | None:
+        """GET /api/cover/<id> → ảnh bìa tự tìm theo tên bài + nghệ sĩ của sheet công khai."""
+        if self.community is None or not sheet_id.isdigit():
+            return None
+        try:
+            row = self.community.store.get(sheet_id)
+        except LicenseError:
+            return None
+        return self.covers.get(row["title"], row["artist"] or "")
 
     def handle(self, route: str, body: dict, ip: str = "", headers=None) -> dict:
         if route == "/api/pay/sepay":
@@ -525,6 +555,27 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 "Content-Disposition": content_disposition(filename), "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff"})
 
+        def _send_media(self, route: str):
+            """Ảnh đại diện / ảnh bìa (media.py). Không có ảnh → 404, web hiện ô chữ cái."""
+            kind, _, name = route[len("/api/"):].partition("/")
+            if not limiter.allow(self._client_ip(), "/api/" + kind):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            name = unquote(name)
+            try:
+                hit = app.avatar(name) if kind == "avatar" else app.cover(name)
+            except Exception as exc:
+                self.log_error("Lỗi ảnh %s: %r", route, exc)
+                hit = None
+            if hit is None:
+                # avatar: cache ngắn (người chưa đăng nhập Google lại); ảnh bìa: có thể đang tìm → không cache
+                self._send_raw(404, b"", "text/plain", {
+                    "Cache-Control": "public, max-age=600" if kind == "avatar" else "no-store"})
+                return
+            raw, ctype = hit
+            self._send_raw(200, raw, ctype, {"Cache-Control": "public, max-age=86400",
+                                             "X-Content-Type-Options": "nosniff"})
+
         def _redirect_to_web_host(self, query: str) -> bool:
             """Trang chủ mở ở tên miền khác WEB_HOST → 301 sang WEB_HOST (trình duyệt tự giữ phần #/...)."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip().lower()
@@ -566,6 +617,8 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 self._send_web(route[len("/static/"):])
             elif route.startswith("/api/community/"):
                 self._community_get(route, query)
+            elif route.startswith(("/api/avatar/", "/api/cover/")):
+                self._send_media(route)
             elif route == "/health":
                 self._send(200, {"ok": True})
             elif route == "/api/update":

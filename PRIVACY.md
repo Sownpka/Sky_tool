@@ -6,7 +6,7 @@
 <!-- LANG:vi -->
 ## Tiếng Việt
 
-Cập nhật lần cuối: 10/12/2026
+Cập nhật lần cuối: 11/12/2026
 
 **Tóm tắt:** Sky Auto Player chạy trên máy của bạn. Bài nhạc, sheet và phím bạn gõ không bị gửi đi đâu.
 App chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản (để mở khoá Convert / Sửa nốt), khi dùng Thư viện
@@ -44,8 +44,11 @@ Máy chủ của app là license.hxnos.com. Các tính năng Thư viện, Phát,
 - **Tên đăng nhập** — để nhận ra tài khoản. Giữ tới khi tài khoản bị xoá.
 - **Tài khoản Google** — đăng nhập chỉ bằng Google. Máy chủ lưu mã tài khoản Google (dãy số Google cấp, để
   nhận ra bạn ở lần sau) và email Google đã xác minh (chỉ để hỗ trợ khi bạn liên hệ, không hiện công khai,
-  không gửi thư quảng cáo). Không lưu tên, ảnh hay danh bạ Google, không thấy mật khẩu Google. Giữ tới khi tài
+  không gửi thư quảng cáo). Không lưu tên hay danh bạ Google, không thấy mật khẩu Google. Giữ tới khi tài
   khoản bị xoá.
+- **Ảnh đại diện** — mỗi lần đăng nhập bằng Google, máy chủ tải ảnh hồ sơ Google (bản nhỏ 160 px) về và hiện
+  công khai làm ảnh đại diện cạnh tên đăng nhập trên web. Đổi ảnh ở Google rồi đăng nhập lại là ảnh mới thay
+  ảnh cũ. Giữ tới khi tài khoản bị xoá.
 - **Mật khẩu cũ** — chỉ tài khoản tạo trước khi chuyển sang Google. Máy chủ chỉ lưu dạng băm (scrypt), dùng
   đúng một lần để bạn gắn tài khoản cũ vào Google; không ai, kể cả chúng tôi, đọc được mật khẩu gốc.
 - **Mã thiết bị** — chuỗi băm SHA-256 của mã máy Windows (MachineGuid). Dùng để giữ quy tắc mỗi code dùng
@@ -129,7 +132,7 @@ không cần tài khoản.
 - **Cloudflare**: kết nối tới máy chủ đi qua Cloudflare, nên Cloudflare xử lý địa chỉ IP và dữ liệu kết nối
   theo chính sách của họ.
 - **Google**: đăng nhập diễn ra trên trang của Google (app mở trình duyệt), theo chính sách quyền riêng tư của
-  Google; Google chỉ gửi lại cho chúng tôi mã tài khoản và email (quyền «openid email»).
+  Google; Google chỉ gửi lại cho chúng tôi mã tài khoản, email và ảnh hồ sơ (quyền «openid email profile»).
 - **Ngân hàng**: tiền nâng cấp, tiền mua sheet và tiền thưởng do bạn tự chuyển khoản qua ngân hàng; tiền trả
   creator và tiền hoàn do nhà phát triển chuyển tay. App không xử lý thẻ hay tài khoản
   ngân hàng của bạn. Mã QR được app tự vẽ trên máy, không tải từ dịch vụ khác.
@@ -175,7 +178,7 @@ cập nhật app.
 <!-- LANG:en -->
 ## English
 
-Last updated: 10 December 2026
+Last updated: 11 December 2026
 
 **In short:** Sky Auto Player runs on your computer. Your music, sheets and keystrokes are not sent
 anywhere. The app only sends data to its server when you use an account (to unlock Convert / Edit notes),
@@ -214,8 +217,11 @@ account**.
 - **Username** — identifies your account. Kept until the account is deleted.
 - **Google account** — sign-in is with Google only. The server stores your Google account ID (a number
   Google issues, to recognise you next time) and your verified Google email (only to help you when you contact
-  us; never shown publicly, no marketing mail). We don't store your Google name, photo or contacts and never
-  see your Google password. Kept until the account is deleted.
+  us; never shown publicly, no marketing mail). We don't store your Google name or contacts and never see
+  your Google password. Kept until the account is deleted.
+- **Profile picture** — each time you sign in with Google, the server downloads your Google profile photo (a
+  small 160 px copy) and shows it publicly as your avatar next to your username on the website. Change it on
+  Google and sign in again to replace it. Kept until the account is deleted.
 - **Old password** — only for accounts made before the switch to Google. The server stores only a hash
   (scrypt), used once so you can link the old account to Google; nobody, including us, can read the original.
 - **Device ID** — a SHA-256 hash of the Windows machine ID (MachineGuid), used to keep one code on one PC.
@@ -302,7 +308,7 @@ without an account):
 - **Cloudflare**: connections to the server pass through Cloudflare, which processes IP addresses and
   connection data under its own policy.
 - **Google**: sign-in happens on Google's own pages (the app opens your browser), under Google's privacy
-  policy; Google only sends us your account ID and email (the “openid email” scopes).
+  policy; Google only sends us your account ID, email and profile photo (the “openid email profile” scopes).
 - **Banks**: you pay for upgrades, sheets and bounties by bank transfer yourself; creator payouts and refunds
   are sent by hand by the developer. The app never handles your card or bank account.
   The QR code is drawn by the app on your PC, not loaded from another service.

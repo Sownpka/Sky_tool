@@ -226,7 +226,12 @@ class ClaimsTest(unittest.TestCase):
 
     def test_valid(self):
         self.assertEqual(google_auth.check_claims(self.claims(), self.CID, now=1_900_000_000),
-                         {"sub": "1234567890", "email": "a@gmail.com"})
+                         {"sub": "1234567890", "email": "a@gmail.com", "picture": ""})
+        who = google_auth.check_claims(self.claims(picture="https://lh3.googleusercontent.com/a/x=s96-c"),
+                                       self.CID, now=1_900_000_000)
+        self.assertEqual(who["picture"], "https://lh3.googleusercontent.com/a/x=s96-c")
+        who = google_auth.check_claims(self.claims(picture="javascript:alert(1)"), self.CID, now=1_900_000_000)
+        self.assertEqual(who["picture"], "")
 
     def test_unverified_email_dropped(self):
         who = google_auth.check_claims(self.claims(email_verified=False), self.CID, now=1_900_000_000)

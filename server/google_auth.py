@@ -90,7 +90,8 @@ def _b64url_json(part: str) -> dict:
 
 
 def check_claims(claims: dict, client_id: str, now: float | None = None) -> dict:
-    """Kiểm id_token (đã nhận thẳng từ Google qua HTTPS) → {sub, email}."""
+    """Kiểm id_token (đã nhận thẳng từ Google qua HTTPS) → {sub, email, picture}.
+    picture = URL ảnh đại diện Google (scope "profile"); máy chủ tải ảnh về để làm avatar trên web (media.py)."""
     now = time.time() if now is None else now
     aud = claims.get("aud")
     auds = aud if isinstance(aud, list) else [aud]
@@ -103,11 +104,14 @@ def check_claims(claims: dict, client_id: str, now: float | None = None) -> dict
         raise GoogleError("google_failed")
     email = claims.get("email") if claims.get("email_verified") in (True, "true") else ""
     email = email.strip()[:254] if isinstance(email, str) else ""
-    return {"sub": sub, "email": email}
+    picture = claims.get("picture")
+    picture = picture.strip() if isinstance(picture, str) and picture.startswith("https://") and \
+        len(picture) <= 2048 else ""
+    return {"sub": sub, "email": email, "picture": picture}
 
 
 def exchange_code(cfg: dict, code: str) -> dict:
-    """Đổi authorization code lấy id_token ở Google → {sub, email}. Lỗi → GoogleError('google_failed')."""
+    """Đổi authorization code lấy id_token ở Google → {sub, email, picture}. Lỗi → GoogleError('google_failed')."""
     body = urlencode({"code": code, "client_id": cfg["client_id"], "client_secret": cfg["client_secret"],
                       "redirect_uri": cfg["redirect_uri"], "grant_type": "authorization_code"}).encode()
     req = urllib.request.Request(TOKEN_URL, data=body, method="POST",
@@ -208,7 +212,7 @@ class GoogleAuth:
         state = self._states.put({"client": client, "port": port, "challenge": challenge})
         return self.auth_url + "?" + urlencode({
             "client_id": cfg["client_id"], "redirect_uri": cfg["redirect_uri"], "response_type": "code",
-            "scope": "openid email", "state": state, "prompt": "select_account"})
+            "scope": "openid email profile", "state": state, "prompt": "select_account"})
 
     def callback(self, query: str) -> str:
         """GET /auth/google/callback → URL quay về client kèm vé (hoặc lỗi)."""
@@ -235,17 +239,17 @@ class GoogleAuth:
     # ---------------------------------------------------------------- đổi vé
 
     def redeem(self, ticket, verifier) -> dict:
-        """Vé + verifier → {sub, email}. Vé dùng 1 lần (sai verifier cũng mất vé)."""
+        """Vé + verifier → {sub, email, picture}. Vé dùng 1 lần (sai verifier cũng mất vé)."""
         item = self._tickets.get(ticket, pop=True)
         if item is None:
             raise GoogleError("bad_ticket")
         if not isinstance(verifier, str) or not VERIFIER_RE.match(verifier) or \
                 not hmac.compare_digest(challenge_for(verifier), item["challenge"]):
             raise GoogleError("bad_ticket")
-        return {"sub": item["sub"], "email": item["email"]}
+        return {"sub": item["sub"], "email": item["email"], "picture": item.get("picture", "")}
 
     def new_link(self, who: dict) -> str:
-        return self._links.put({"sub": who["sub"], "email": who["email"]})
+        return self._links.put({"sub": who["sub"], "email": who["email"], "picture": who.get("picture", "")})
 
     def link(self, key) -> dict:
         who = self._links.get(key)

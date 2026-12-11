@@ -116,8 +116,8 @@ Nếu tạo lại khoá ký, mọi bản exe đã phát hành sẽ không mở k
 
 1. https://console.cloud.google.com → tạo project → **APIs & Services → OAuth consent screen**: loại *External*,
    điền tên app, email hỗ trợ, trang chủ `https://sky.hxnos.com`, link Chính sách quyền riêng tư
-   (`https://sky.hxnos.com/#/privacy`) và Điều khoản (`#/terms`). Phạm vi chỉ cần `openid` + `email`
-   (không cần Google duyệt app). Bấm **Publish app** để ai cũng đăng nhập được (để *Testing* thì chỉ test user).
+   (`https://sky.hxnos.com/#/privacy`) và Điều khoản (`#/terms`). Phạm vi: `openid` + `email` + `profile`
+   (`profile` để lấy ảnh đại diện Google làm avatar trên web — media.py; cả 3 đều không cần Google duyệt app). Bấm **Publish app** để ai cũng đăng nhập được (để *Testing* thì chỉ test user).
 2. **Credentials → Create credentials → OAuth client ID**, loại **Web application**. *Authorized redirect URIs*:
    `https://sky.hxnos.com/auth/google/callback` (đúng tên miền trang web, `SKY_WEB_HOST`) và, để chạy thử trên máy,
    `http://127.0.0.1:8787/auth/google/callback`. App máy tính dùng chung client này (máy chủ đổi code, app chỉ mở

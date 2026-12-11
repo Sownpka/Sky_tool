@@ -95,13 +95,14 @@ import time
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import media
 import payments
 import releases
 import web_admin
 from community import CommunityStore
 from license_db import ORDER_PREFIX, LicenseDB, LicenseError
-from license_server import (ADMINS_PATH, DATA_DIR, DB_PATH, KEY_PATH, OMR_PATH, PAYMENT_PATH, PAYMENTS_DIR,
-                            RELEASES_DIR, UPDATE_PATH, load_signing_key)
+from license_server import (ADMINS_PATH, AVATARS_DIR, DATA_DIR, DB_PATH, KEY_PATH, OMR_PATH, PAYMENT_PATH,
+                            PAYMENTS_DIR, RELEASES_DIR, UPDATE_PATH, load_signing_key)
 
 
 def fmt_ts(ts) -> str:
@@ -321,7 +322,9 @@ def cmd_delete_user(args):
         if typed.lower() != args.username.lower():
             print("Không khớp — không xoá gì.", file=sys.stderr)
             sys.exit(2)
+    uid = db.find_user(args.username)["id"]
     result = db.delete_user(args.username)
+    media.AvatarStore(AVATARS_DIR).delete(uid)  # ảnh đại diện Google đã tải về
     removed = 0
     for name in result["images"]:
         path = PAYMENTS_DIR / name
