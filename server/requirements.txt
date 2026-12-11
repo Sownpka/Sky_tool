@@ -1,0 +1,2 @@
+cryptography>=42
+mido>=1.3          # Convert MIDI trên web (web_convert.py); thiếu thì route convert báo convert_unavailable

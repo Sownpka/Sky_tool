@@ -1,0 +1,13 @@
+# Tuỳ chọn: đọc ảnh / PDF sheet piano bằng homr (OMR). Không cần nếu chỉ dùng file MusicXML.
+#
+# Cách dễ nhất: bấm đúp setup_omr.bat (tạo môi trường ảo .venv-omr cạnh app, app tự tìm thấy).
+# Cài tay (cần Python 3.11–3.13):
+#   python -m venv .venv-omr
+#   .venv-omr\Scripts\pip install -r requirements-omr.txt
+#
+# homr kéo theo onnxruntime (CPU), opencv-python-headless, pypdfium2 (app dùng để chuyển trang PDF thành
+# ảnh), rapidocr. Tách môi trường riêng tránh opencv của homr xung đột với opencv đang có.
+# Lần nhận dạng đầu tiên homr tự tải model (~140 MB) từ GitHub của dự án homr.
+#
+# Thay oemer (đọc sai trường độ nhiều, ~6 phút/trang): homr đọc đúng nhịp hơn hẳn, ~20 giây/trang CPU.
+homr[cpu]==0.7.1

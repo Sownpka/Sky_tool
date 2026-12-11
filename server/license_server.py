@@ -1,0 +1,677 @@
+"""
+license_server.py
+-----------------
+Máy chủ license cho Sky Auto Player: tài khoản (đăng nhập bằng Google — google_auth.py) và kích hoạt code
+mở khoá (Convert + Sửa nốt). Chỉ dùng thư viện chuẩn Python + `cryptography` (ký phiếu Ed25519).
+
+Chạy (trên home server):
+    python admin.py init                      # lần đầu: tạo khoá ký, in public key cho app
+    python license_server.py --port 8787      # mặc định chỉ nghe 127.0.0.1
+
+Đưa ra Internet qua reverse proxy có HTTPS (Cloudflare Tunnel, Caddy, nginx) — app từ chối gửi
+phiên đăng nhập qua http:// trừ khi máy chủ là localhost. Xem server/README.md.
+
+Đăng nhập bằng Google (google_auth.py — luồng chi tiết ở đầu file đó; cấu hình data/google_oauth.json):
+    GET  /auth/google/start?client=web|app&challenge=<c>[&port=<cổng app>]  → chuyển sang Google
+    GET  /auth/google/callback  (Google gọi về)  → /#/login?ticket=… (web) | http://127.0.0.1:<cổng>/callback?ticket=…
+    POST /api/auth/google          {ticket, verifier, device_id}
+         → {token, username, licensed, lease, …}  hoặc  {need_account: true, link, email, suggested}
+    POST /api/auth/google-register {link, username, device_id}            → {token, username, licensed, lease, …}
+    POST /api/auth/google-link     {link, username, password, device_id}  → như trên (gắn Google vào tài khoản cũ,
+                                                                             mật khẩu cũ chỉ dùng đúng lần này)
+    /api/register, /api/login (tên + mật khẩu) đã tắt → 410 google_only.
+API (POST, JSON):
+    /api/status    {token, device_id}                    → {username, licensed, lease}
+    /api/activate  {token, code, device_id}              → {username, licensed: true, lease}
+    /api/request_device {token, device_id, note}         → {username, licensed, lease, request}
+                   (xin cấp lại cho thiết bị này — chủ app duyệt bằng `admin.py approve`)
+    /api/upgrade   {token, device_id, image (base64 JPEG/PNG ≤ 3 MB), note}
+                                                         → {username, licensed, lease, request, upgrade, payment}
+                   (nâng cấp vĩnh viễn: gửi ảnh chuyển khoản — chủ app duyệt bằng `admin.py upgrade-approve`)
+Mọi phản hồi trạng thái có thêm "request": yêu cầu cấp lại gần nhất của thiết bị (đang chờ / bị từ chối),
+"upgrade": yêu cầu nâng cấp gần nhất của tài khoản, và khi chưa mở khoá thì "payment": thông tin chuyển khoản
+lấy từ data/payment.json (xem server/README.md), null nếu chưa cấu hình. "payment" gồm bank, account_number,
+account_name, amount, content (= mã đơn riêng của tài khoản + máy, vd "SKYAB2C3D4E"), "qr" (chuỗi VietQR, ""
+nếu chưa đặt bank_bin) và "auto" (true = đã bật webhook SePay, tiền về là tự mở khoá — xem payments.py).
+    /api/logout    {token}                               → {}
+Từ 2026-12-11 app miễn phí (App.free_tools, mặc định bật): /api/status trả licensed + lease cho mọi tài khoản đã
+đăng nhập trên máy hợp lệ, /api/upgrade luôn trả already_unlocked. Phần code / nâng cấp còn lại cho test luồng cũ.
+    /api/pay/sepay  webhook SePay (header "Authorization: Apikey <sepay_api_key>")  → {"success": true, result}
+Lỗi: HTTP 4xx + {"ok": false, "error": "<mã>"}.
+
+Cập nhật app (GET, xem releases.py — phát hành bằng `admin.py release`):
+    /api/update                → {"ok": true, "update": {payload, sig} | null}  (bản tin ký Ed25519)
+    /api/omr                   → {"ok": true, "pack": {payload, sig} | null}  (gói đọc ảnh / PDF, "t": "omr")
+    /download/<tên file>       → file trong data/releases/ (chỉ tên đúng mẫu releases.FILE_RE / OMR_FILE_RE)
+
+Thư viện sheet cộng đồng (community.py — tài khoản dùng chung):
+    GET  /api/community/sheets?q=&sort=new|top|rated|downloads|comments|old|az|easy|hard&page=&uploader=
+         &category=<community.CATEGORIES>&difficulty=easy|normal|hard|extreme  → {items, page, pages, total}
+    GET  /api/community/stats                     → {sheets, creators, downloads, rating, ratings, categories, open_requests}
+    GET  /api/community/creators/<tên>            → {creator: {username, joined, sheets, downloads, likes, rating}}
+    GET  /api/community/requests?status=open|done|all&sort=top|new&q=&page=  → {items, page, pages, total}
+    POST /api/community/favorites {token, page}                             → {items, page, pages, total} (bài đã thích)
+    POST /api/community/request-new    {token, title, artist, note}        → {request}
+    POST /api/community/request-vote   {token, id, vote}                   → {id, voted, votes}
+    POST /api/community/request-voted  {token, ids}                        → {ids}
+    POST /api/community/request-fill   {token, id, sheet_id (0 = bỏ gắn)}  → {request}
+    POST /api/community/request-delete {token, id}                         → {}  (người yêu cầu)
+    GET  /api/community/sheets/<id>               → {sheet, key_layout, events}  (nghe thử, không tính lượt tải)
+    GET  /api/community/sheets/<id>/file[?format=skystudio]  → file sheet tải về (tính 1 lượt tải)
+    POST /api/community/upload {token, title, artist, description, category, content}  → {sheet}
+    POST /api/community/edit   {token, id, title, artist, description, category}       → {sheet}
+    POST /api/community/delete {token, id} · /api/community/mine {token}     → {username, items}
+    POST /api/community/like   {token, id, like}                             → {id, liked, likes}
+    POST /api/community/liked  {token, ids}                                  → {ids}
+    POST /api/community/report {token, id, reason: wrong|spam|copyright|other, note} → {}
+    GET  /api/community/sheets/<id>/comments[?before=<số bình luận>]  → {items: [{id, user, body, created_at}], more}
+    POST /api/community/comment        {token, id, body}                    → {comment}
+    POST /api/community/comment-delete {token, id: số bình luận}            → {}  (người viết hoặc người đăng bài)
+    POST /api/community/rate   {token, id, stars: 1..5 | 0 = bỏ}            → {id, stars, rating, ratings}
+    POST /api/community/rated  {token, ids}                                 → {ratings: {"<id>": sao}}
+Chợ sheet (market.py — creator, bán sheet, thưởng xin sheet, tiền giữ trung gian; mọi route cần token):
+    POST /api/market/me                                 → {creator, purchased, tools, payments, package_price, limits}
+    POST /api/market/apply {display_name, bio, links, samples}  → {creator}  (nộp hồ sơ creator, admin duyệt)
+    POST /api/market/bank  {bank_bin, bank_name, account_number, account_name}  → {creator}
+    POST /api/market/buy {sheet_id} · buy-package {} · bounty {request_id, amount}  → {order} (kèm "payment": QR)
+    POST /api/market/order {id} · orders {} · sales {}   → {order} · {items} · {items, totals}
+    POST /api/market/claim|confirm {id} · dispute {id, reason, refund_info} · cancel {id, refund_info}  → {order}
+    POST /api/market/bounty-submit {request_id, sheet_id}  → {request}  (creator nộp sheet cho lời xin có thưởng)
+    POST /api/market/owned {ids} → {ids} · sheet {id} → {sheet, events} · file {id, format} → {filename, data}
+    POST /api/market/convert {file: base64 ≤ 2 MB (MIDI / MusicXML / .mxl / .eop), name, inspect, track, root, speed,
+                              bpm, melody_only, accomp, compress_gaps}
+                                                        → {kind, tracks, title, events, summary}  (web_convert.py, cần gói)
+    POST /api/market/vault-list {q} · vault-get {id} · vault-save {id?, title, artist, source, events} · vault-delete {id}
+                                                        (kho sheet riêng của creator, chỉ chủ kho thấy)
+    Sheet có giá: GET /api/community/sheets/<id> chỉ trả market.PREVIEW_SECONDS giây đầu ("preview": true),
+    GET .../file → 402 payment_required (người đã mua tải qua /api/market/file).
+Trang web cộng đồng (repo riêng sky_web/site — xem find_web_dir): GET /  và  /static/<file>.
+Trang quản trị trên web (#/admin): POST /api/admin/... — xem web_admin.py (tài khoản trong data/web_admins.json
++ mã admin riêng, `admin.py web-admin-add`).
+"""
+
+import argparse
+import base64
+import binascii
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import threading
+import time
+from collections import defaultdict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+
+import community
+import google_auth
+import market
+import payments
+import releases
+import web_admin
+from license_db import ORDER_PREFIX, LicenseDB, LicenseError, make_lease, valid_device_id
+
+DATA_DIR = Path(os.environ.get("SKY_LICENSE_DATA", Path(__file__).resolve().parent / "data"))
+DB_PATH = DATA_DIR / "licenses.db"
+KEY_PATH = DATA_DIR / "signing_key.pem"
+LEASE_DAYS = float(os.environ.get("SKY_LEASE_DAYS", "3"))  # app dùng offline tối đa bấy nhiêu ngày
+PAYMENTS_DIR = DATA_DIR / "payments"   # ảnh chuyển khoản khách gửi lên
+PAYMENT_PATH = DATA_DIR / "payment.json"  # thông tin tài khoản nhận tiền (chủ app tự điền)
+RELEASES_DIR = DATA_DIR / "releases"      # file cài đặt các bản cập nhật
+UPDATE_PATH = DATA_DIR / "update.json"    # bản tin cập nhật đang phát hành (admin.py release)
+OMR_PATH = DATA_DIR / "omr.json"          # bản tin gói đọc ảnh / PDF (admin.py omr-release)
+ADMINS_PATH = DATA_DIR / "web_admins.json"  # admin trang web + bản băm mã admin (admin.py web-admin-add)
+AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang admin
+GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
+MAX_BODY = 4096
+MAX_IMAGE = 3 * 1024 * 1024  # ảnh sau khi giải base64; app đã thu nhỏ + nén JPEG trước khi gửi
+MAX_UPLOAD_BODY = MAX_IMAGE * 4 // 3 + 8192
+# Route nhận body lớn → giới hạn riêng + mã lỗi khi vượt
+BODY_LIMITS = {"/api/upgrade": (MAX_UPLOAD_BODY, "image_too_large"),
+               "/api/community/upload": (community.MAX_BODY, "sheet_too_large"),
+               "/api/admin/upload": (community.MAX_BODY, "sheet_too_large"),
+               "/api/pay/sepay": (16384, "bad_request"),
+               "/api/market/apply": (16384, "bad_request"),
+               "/api/market/convert": (2_800_000, "file_too_large"),
+               "/api/market/vault-save": (3_000_000, "sheet_too_large")}
+
+
+def find_web_dir() -> Path:
+    """
+    Thư mục trang web cộng đồng (tĩnh — mã nguồn ở repo riêng sky_web, thư mục site/). Tìm theo thứ tự:
+      1. biến môi trường SKY_WEB_DIR
+      2. web/ cạnh file này — bản triển khai trên home server (~/server/sky-license/app/web/)
+      3. sky_web/site nằm cạnh repo sky_tool — máy dev (D:\\my_project\\minh_tao\\sky_web)
+    Không thấy đâu thì trả web/ (trang web trả 404, API vẫn chạy).
+    """
+    env = os.environ.get("SKY_WEB_DIR")
+    if env:
+        return Path(env).resolve()
+    here = Path(__file__).resolve().parent
+    for cand in (here / "web", here.parent.parent / "sky_web" / "site"):
+        if (cand / "index.html").is_file():
+            return cand
+    return here / "web"
+
+
+WEB_DIR = find_web_dir()   # trang web cộng đồng (tĩnh)
+# Tên miền chính của trang web (vd sky.hxnos.com). Đặt rồi thì mở trang chủ ở tên miền khác (license.hxnos.com)
+# được chuyển hướng 301 sang đây; API và /static/ vẫn chạy ở mọi tên miền (app đã phát hành gọi license.hxnos.com).
+WEB_HOST = os.environ.get("SKY_WEB_HOST", "").strip().lower()
+STATIC_RE = re.compile(r"^[a-z0-9_\-]{1,40}\.(js|css|svg|png|ico|webmanifest)$")
+# Tiếng mẫu nhạc cụ cho nghe thử trên web: sounds/<nhạc cụ>/<số nốt>.mp3 (thư mục con duy nhất được phục vụ)
+SOUND_RE = re.compile(r"^sounds/[a-z0-9_]{1,24}/[0-9]{1,2}\.mp3$")
+STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
+                "svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon",
+                "webmanifest": "application/manifest+json", "mp3": "audio/mpeg"}
+# Trang web chỉ chạy script / style của chính nó, không nhúng được vào trang khác
+WEB_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                               "connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; "
+                               "form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+# Ngôn ngữ mặc định của web theo nước: sau Cloudflare (--trust-proxy), index.html được ghi mã nước của header
+# CF-IPCountry vào <meta name="sky-country">, app.js đọc ngay lúc tải (VN → tiếng Việt, nước khác → tiếng Anh).
+# Không lưu lại ở đâu. XX = không rõ, T1 = Tor → để trống (app.js theo ngôn ngữ trình duyệt).
+WEB_COUNTRY_TAG = b'<meta name="sky-country" content="">'
+COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+IMAGE_TYPES = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"))
+
+# Giới hạn số lần thử (đăng nhập / đăng ký / kích hoạt) theo IP để chống dò mật khẩu, dò code
+RATE_WINDOW = 600  # giây
+RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/request_device": 5,
+               "/auth/google": 30, "/api/auth/google": 30, "/api/auth/google-register": 10,
+               "/api/auth/google-link": 10,
+               "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
+               "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
+               "/api/community/like": 120, "/api/community/liked": 120, "/api/community/report": 20,
+               "/api/community/mine": 60, "/api/community/get": 600, "/api/community/file": 120,
+               "/api/community/comment": 30, "/api/community/comment-delete": 60, "/api/community/rate": 120,
+               "/api/community/rated": 120, "/api/community/comments": 600, "/api/community/favorites": 60,
+               "/api/community/request-new": 10, "/api/community/request-vote": 120,
+               "/api/community/request-voted": 120, "/api/community/request-fill": 30,
+               "/api/community/request-delete": 30,
+               # chợ sheet (market.py): đọc rộng, tạo đơn / nộp hồ sơ chặt hơn
+               **{f"/api/market/{r}": 120 for r in ("me", "order", "orders", "sales", "owned", "sheet")},
+               **{f"/api/market/{r}": 30 for r in ("bank", "claim", "confirm", "dispute", "cancel", "bounty-submit",
+                                                   "file")},
+               **{f"/api/market/{r}": 10 for r in ("apply", "buy", "buy-package", "bounty")},
+               "/api/market/convert": 120,
+               **{f"/api/market/vault-{r}": 300 for r in ("list", "get", "save", "delete")},
+               # trang admin: vào (nhập mã) chặt; các route khác đã cần phiên admin, để rộng cho đăng hàng loạt
+               "/api/admin/login": 10,
+               **{f"/api/admin/{r}": 600 for r in (
+                   "logout", "overview", "sheets", "sheet-reports", "sheet-status", "sheet-delete", "comments",
+                   "comment-delete", "requests", "request-delete", "devices", "device-approve", "device-reject",
+                   "upgrades", "upgrade-image", "upgrade-approve", "upgrade-reject", "upload", "creators",
+                   "creator-decide", "market-orders", "market-paid", "market-resolve", "payouts", "payout",
+                   "market-payments", "market-payment-resolve")}}
+
+
+def load_signing_key(path: Path = KEY_PATH):
+    if not path.exists():
+        sys.exit(f"Chưa có khoá ký {path} — chạy `python admin.py init` trước.")
+    return serialization.load_pem_private_key(path.read_bytes(), password=None)
+
+
+class RateLimiter:
+    def __init__(self):
+        self._hits: dict[tuple[str, str], deque] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, ip: str, route: str) -> bool:
+        limit = RATE_LIMITS.get(route)
+        if not limit:
+            return True
+        now = time.monotonic()
+        with self._lock:
+            q = self._hits[(ip, route)]
+            while q and now - q[0] > RATE_WINDOW:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            if len(self._hits) > 10000:  # dọn bớt IP cũ
+                for key in [k for k, v in self._hits.items() if not v]:
+                    del self._hits[key]
+            return True
+
+
+class App:
+    """Logic từng route; tách khỏi HTTP handler để dễ test."""
+
+    def __init__(self, db: LicenseDB, signing_key, lease_days: float = LEASE_DAYS,
+                 payments_dir: Path = PAYMENTS_DIR, payment_path: Path = PAYMENT_PATH,
+                 releases_dir: Path = RELEASES_DIR, update_path: Path = UPDATE_PATH, omr_path: Path = OMR_PATH,
+                 admins_path: Path = ADMINS_PATH, audit_path: Path = AUDIT_PATH,
+                 google: google_auth.GoogleAuth | None = None, free_tools: bool = True):
+        self.db = db
+        # Từ 2026-12-11 Convert + Sửa nốt miễn phí: mọi tài khoản đăng nhập trên máy hợp lệ đều "licensed" →
+        # bản app cũ (≤ 1.0.17, còn khoá) đăng nhập là tự mở khoá, không còn hiện mã QR mời trả tiền.
+        # False = hành vi cũ (bán code / nâng cấp) — chỉ test luồng cũ dùng.
+        self.free_tools = free_tools
+        self.google = google or google_auth.GoogleAuth(GOOGLE_PATH)
+        self.key = signing_key
+        self.lease_days = lease_days
+        self.payments_dir = Path(payments_dir)
+        self.payment_path = Path(payment_path)
+        self.releases_dir = Path(releases_dir)
+        self.update_path = Path(update_path)
+        self.omr_path = Path(omr_path)
+        self.community = community.CommunityApi(db) if db is not None else None  # test dựng App không DB
+        self.market = market.MarketApi(db, self.community, self.payment_path) if db is not None else None
+        if self.market is not None:
+            self.community.market = self.market.store
+        self.admin = (web_admin.AdminApi(db, self.community.store, admins_path, audit_path, self.payments_dir,
+                                         market_store=self.market.store)
+                      if db is not None else None)
+
+    def payment_info(self, user_id: int, username: str, device_id: str) -> dict | None:
+        """Thông tin chuyển khoản hiện trong app. Đọc lại file mỗi lần để chủ app sửa không cần khởi động lại.
+        Nội dung CK = mã đơn riêng của tài khoản trên máy này (webhook dò mã đó để tự mở khoá)."""
+        data = payments.load_config(self.payment_path)
+        if data is None:
+            return None
+        info = {k: str(data.get(k) or "").strip()[:100] for k in ("bank", "account_number", "account_name")}
+        if not info["account_number"]:
+            return None
+        info["amount"] = payments.price(data)
+        if valid_device_id(device_id):
+            info["content"] = ORDER_PREFIX + self.db.payment_order(user_id, device_id)
+        else:
+            info["content"] = f"SKY {username}"  # không có mã máy → không tạo đơn, chủ app đối chiếu tay
+        bin_code = payments.bank_bin(data)
+        info["qr"] = payments.vietqr_payload(bin_code, info["account_number"], info["amount"], info["content"]) \
+            if bin_code else ""
+        info["auto"] = bool(payments.sepay_key(data)) and valid_device_id(device_id)
+        return info
+
+    def sepay_webhook(self, body: dict, headers) -> dict:
+        """SePay báo có giao dịch → ghi lại, khớp mã đơn + đủ tiền thì mở khoá. Trả {"success": true} cho mọi
+        giao dịch đã ghi nhận (kể cả không khớp) để SePay không gửi lại; sai khoá → 401."""
+        cfg = payments.load_config(self.payment_path)
+        key = payments.sepay_key(cfg)
+        if not key:
+            raise LicenseError("not_found", 404)  # chưa bật thanh toán tự động
+        if not payments.check_sepay_auth(headers.get("Authorization") if headers else None, key):
+            raise LicenseError("unauthorized", 401)
+        tx = payments.parse_sepay(body)
+        if tx is None:
+            raise LicenseError("bad_request")
+        if tx["id"] == "0":
+            return {"success": True, "result": "test"}  # nút «Gửi thử» của SePay: dữ liệu mẫu, không ghi
+        if tx["direction"] != "in" or not payments.same_account(cfg.get("account_number", ""), tx["account"]):
+            return {"success": True, "result": "ignored"}  # tiền ra, hoặc tài khoản khác cùng gắn SePay
+        # Đơn chợ sheet (nội dung có mã SKM…: mua sheet / thưởng xin sheet / gói mua trên web)
+        res = (self.market.store.record_payment("sepay", tx["id"], tx["amount"], tx["content"], tx["reference"])
+               if self.market is not None else None)
+        if res is not None:
+            sys.stderr.write(f"[pay] sepay #{tx['id']} {tx['amount']}đ → chợ {res['result']}\n")
+            return {"success": True, "result": res["result"]}
+        res = self.db.record_payment("sepay", tx["id"], tx["amount"], tx["content"], tx["reference"],
+                                     payments.price(cfg))
+        sys.stderr.write(f"[pay] sepay #{tx['id']} {tx['amount']}đ → {res['result']}"
+                         f"{' (' + res['username'] + ')' if res['username'] else ''}\n")
+        return {"success": True, "result": res["result"]}
+
+    def _save_image(self, raw) -> str:
+        """Kiểm ảnh (chỉ xem chữ ký đầu file JPEG/PNG, không giải mã ảnh) rồi lưu với tên do máy chủ đặt."""
+        if not isinstance(raw, str) or not raw:
+            raise LicenseError("bad_image")
+        if len(raw) > MAX_UPLOAD_BODY:
+            raise LicenseError("image_too_large", 413)
+        try:
+            data = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            raise LicenseError("bad_image") from None
+        if len(data) > MAX_IMAGE:
+            raise LicenseError("image_too_large", 413)
+        ext = next((e for magic, e in IMAGE_TYPES if data.startswith(magic)), None)
+        if not ext or len(data) < 100:
+            raise LicenseError("bad_image")
+        self.payments_dir.mkdir(parents=True, exist_ok=True)
+        name = time.strftime("%Y%m%d-%H%M%S") + f"-{secrets.token_hex(6)}.{ext}"
+        (self.payments_dir / name).write_bytes(data)
+        return name
+
+    def _remove_image(self, name: str | None):
+        if name and Path(name).name == name:
+            try:
+                (self.payments_dir / name).unlink()
+            except OSError:
+                pass
+
+    def _state(self, user_id: int, username: str, device_id: str, token: str | None = None) -> dict:
+        licensed = valid_device_id(device_id) and (self.free_tools or self.db.is_licensed(user_id, device_id))
+        if not licensed and valid_device_id(device_id) and self.db.claim_web_license(user_id, device_id):
+            licensed = True  # gói mua trên web (market.py), app mở lần đầu bằng tài khoản này → gắn máy này
+        out = {"username": username, "licensed": licensed,
+               "lease": make_lease(self.key, username, device_id, self.lease_days) if licensed else None}
+        out["request"] = None if licensed or not valid_device_id(device_id) else \
+            self.db.latest_request(user_id, device_id)
+        out["upgrade"] = None if licensed else self.db.latest_upgrade(user_id)
+        # Đã mua (đang gắn máy khác) → không mời trả tiền lần nữa; app chỉ hiện «Xin cấp lại cho máy này»
+        out["purchased"] = not licensed and self.db.has_device_license(user_id)
+        out["payment"] = None if licensed or out["purchased"] else self.payment_info(user_id, username, device_id)
+        if token:
+            out["token"] = token
+        return out
+
+    def _google(self, route: str, body: dict, device_id: str) -> dict:
+        """Đổi vé Google lấy phiên; Google chưa gắn tài khoản → mã `link` để tạo mới / gắn tài khoản cũ."""
+        try:
+            if route == "/api/auth/google":
+                who = self.google.redeem(body.get("ticket"), body.get("verifier"))
+                token = self.db.google_login(who["sub"], who["email"])
+                if token is None:
+                    suggested = self.db.free_username(google_auth.suggest_username(who["email"]))
+                    return {"need_account": True, "link": self.google.new_link(who), "email": who["email"],
+                            "suggested": suggested}
+            elif route in ("/api/auth/google-register", "/api/auth/google-link"):
+                link = body.get("link")
+                who = self.google.link(link)
+                if route == "/api/auth/google-register":
+                    token = self.db.google_register(who["sub"], who["email"], body.get("username"))
+                else:
+                    token = self.db.google_link(who["sub"], who["email"], body.get("username"),
+                                                body.get("password"))
+                self.google.drop_link(link)
+            else:
+                raise LicenseError("not_found", 404)
+        except google_auth.GoogleError as exc:
+            raise LicenseError(exc.code, 401) from None
+        user = self.db.user_for_token(token)
+        return self._state(user["id"], user["username"], device_id, token)
+
+    def handle(self, route: str, body: dict, ip: str = "", headers=None) -> dict:
+        if route == "/api/pay/sepay":
+            return self.sepay_webhook(body, headers)
+        if route.startswith("/api/admin/"):
+            if self.admin is None:
+                raise LicenseError("not_found", 404)
+            return self.admin.handle(route, body, ip)
+        if route.startswith("/api/market/"):
+            if self.market is None:
+                raise LicenseError("not_found", 404)
+            return self.market.post(route, body)
+        if route.startswith("/api/community/"):
+            if self.community is None:
+                raise LicenseError("not_found", 404)
+            return self.community.post(route, body)
+        device_id = body.get("device_id") or ""
+        if route in ("/api/register", "/api/login"):
+            raise LicenseError("google_only", 410)  # chỉ còn đăng nhập bằng Google
+        if route.startswith("/api/auth/google"):
+            return self._google(route, body, device_id)
+        if route == "/api/status":
+            user = self.db.user_for_token(body.get("token"))
+            return self._state(user["id"], user["username"], device_id)
+        if route == "/api/activate":
+            user = self.db.user_for_token(body.get("token"))
+            self.db.activate(user["id"], body.get("code") or "", device_id)
+            return self._state(user["id"], user["username"], device_id)
+        if route == "/api/request_device":
+            user = self.db.user_for_token(body.get("token"))
+            self.db.request_device(user["id"], device_id, body.get("note") or "")
+            return self._state(user["id"], user["username"], device_id)
+        if route == "/api/upgrade":
+            user = self.db.user_for_token(body.get("token"))
+            if not valid_device_id(device_id):
+                raise LicenseError("bad_device")
+            if self.free_tools or self.db.is_licensed(user["id"], device_id):
+                raise LicenseError("already_unlocked", 409)  # miễn phí: không nhận ảnh chuyển khoản nữa
+            image = self._save_image(body.get("image"))
+            try:
+                replaced = self.db.submit_upgrade(user["id"], device_id, image, body.get("note") or "")
+            except Exception:
+                self._remove_image(image)
+                raise
+            self._remove_image(replaced)  # ảnh cũ chưa ai duyệt, đã được thay bằng ảnh mới
+            return self._state(user["id"], user["username"], device_id)
+        if route == "/api/logout":
+            self.db.logout(body.get("token") or "")
+            return {}
+        raise LicenseError("not_found", 404)
+
+
+def content_disposition(filename: str) -> str:
+    """Tên file tải về: bản ASCII (trình duyệt cũ) + bản UTF-8 (tên tiếng Việt), bỏ ký tự cấm trong tên file."""
+    from urllib.parse import quote
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", filename).strip() or "sheet.json"
+    stem, dot, ext = name.rpartition(".")
+    stem = re.sub(r"[^A-Za-z0-9_\-]", "", community.fold(stem if dot else name).replace(" ", "_")) or "sheet"
+    ascii_name = f"{stem}.{ext}" if dot and re.fullmatch(r"[A-Za-z0-9]{1,10}", ext) else stem + ".json"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+
+
+def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "SkyLicense/1.0"
+        sys_version = ""
+
+        def _client_ip(self) -> str:
+            if trust_proxy:
+                fwd = self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For", "")
+                if fwd:
+                    return fwd.split(",")[0].strip()
+            return self.client_address[0]
+
+        def _send(self, status: int, data: dict):
+            raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_raw(self, status: int, raw: bytes, ctype: str, headers: dict | None = None):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_web(self, name: str):
+            """Trang web cộng đồng: index.html ở "/", file tĩnh ở /static/<tên> (chỉ tên đúng STATIC_RE / SOUND_RE)."""
+            if name != "index.html" and not STATIC_RE.match(name) and not SOUND_RE.match(name):
+                self._send(404, {"ok": False, "error": "not_found"})
+                return
+            try:
+                raw = (WEB_DIR / name).read_bytes()
+            except OSError:
+                self._send(404, {"ok": False, "error": "not_found"})
+                return
+            if name == "index.html" and trust_proxy:
+                cc = (self.headers.get("CF-IPCountry") or "").strip().upper()
+                if COUNTRY_RE.match(cc) and cc not in ("XX", "T1"):
+                    raw = raw.replace(WEB_COUNTRY_TAG, b'<meta name="sky-country" content="%s">' % cc.encode())
+            ext = name.rsplit(".", 1)[-1]
+            ctype = "text/html; charset=utf-8" if ext == "html" else STATIC_TYPES[ext]
+            cache = "no-cache" if ext in ("html", "js", "css") else "public, max-age=86400"
+            self._send_raw(200, raw, ctype, {**WEB_HEADERS, "Cache-Control": cache})
+
+        def _community_get(self, route: str, query: str):
+            kind = ("/api/community/file" if route.endswith("/file") else
+                    "/api/community/comments" if route.endswith("/comments") else "/api/community/get")
+            if not limiter.allow(self._client_ip(), kind):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            try:
+                if app.community is None:
+                    raise LicenseError("not_found", 404)
+                data, filename = app.community.get(route, query)
+            except LicenseError as exc:
+                self._send(exc.status, {"ok": False, "error": exc.code})
+                return
+            except Exception as exc:
+                self.log_error("Lỗi xử lý %s: %r", route, exc)
+                self._send(500, {"ok": False, "error": "server_error"})
+                return
+            if filename is None:
+                self._send(200, {"ok": True, **data})
+                return
+            raw = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
+            self._send_raw(200, raw, "application/json; charset=utf-8", {
+                "Content-Disposition": content_disposition(filename), "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff"})
+
+        def _redirect_to_web_host(self, query: str) -> bool:
+            """Trang chủ mở ở tên miền khác WEB_HOST → 301 sang WEB_HOST (trình duyệt tự giữ phần #/...)."""
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip().lower()
+            if not WEB_HOST or not host or host == WEB_HOST or host in ("localhost", "127.0.0.1", "[::1]"):
+                return False
+            self.send_response(301)
+            self.send_header("Location", f"https://{WEB_HOST}/" + (f"?{query}" if query else ""))
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            return True
+
+        def _google_redirect(self, route: str, query: str):
+            """Đăng nhập bằng Google: /auth/google/start → Google → /auth/google/callback → về web / app."""
+            if not limiter.allow(self._client_ip(), "/auth/google"):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            try:
+                fn = app.google.start if route == "/auth/google/start" else app.google.callback
+                location = fn(query)
+            except Exception as exc:
+                self.log_error("Lỗi xử lý %s: %r", route, exc)
+                location = "/#/login?error=google_failed"
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+
+        def do_GET(self):
+            route, _, query = self.path.partition("?")
+            if route in ("/auth/google/start", "/auth/google/callback"):
+                self._google_redirect(route, query)
+            elif route in ("/", "/index.html"):
+                if not self._redirect_to_web_host(query):
+                    self._send_web("index.html")
+            elif route.startswith("/static/"):
+                self._send_web(route[len("/static/"):])
+            elif route.startswith("/api/community/"):
+                self._community_get(route, query)
+            elif route == "/health":
+                self._send(200, {"ok": True})
+            elif route == "/api/update":
+                if not limiter.allow(self._client_ip(), route):
+                    self._send(429, {"ok": False, "error": "rate_limited"})
+                    return
+                self._send(200, {"ok": True, "update": releases.read_update(app.update_path)})
+            elif route == "/api/omr":
+                if not limiter.allow(self._client_ip(), route):
+                    self._send(429, {"ok": False, "error": "rate_limited"})
+                    return
+                self._send(200, {"ok": True, "pack": releases.read_update(app.omr_path)})
+            elif route.startswith("/download/"):
+                self._send_release(route[len("/download/"):])
+            else:
+                self._send(404, {"ok": False, "error": "not_found"})
+
+        def _send_release(self, name: str):
+            path = releases.release_file(app.releases_dir, name)
+            if path is None:
+                self._send(404, {"ok": False, "error": "not_found"})
+                return
+            if not limiter.allow(self._client_ip(), "/download"):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            try:
+                f = open(path, "rb")
+            except OSError:
+                self._send(404, {"ok": False, "error": "not_found"})
+                return
+            with f:
+                size = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                # Tên file gắn phiên bản, nội dung không bao giờ đổi → proxy (Cloudflare) cache được
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                try:
+                    shutil.copyfileobj(f, self.wfile, 256 * 1024)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # app huỷ tải / mất mạng giữa chừng
+
+        def do_POST(self):
+            route = self.path.split("?", 1)[0]
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            limit, too_large = BODY_LIMITS.get(route, (MAX_BODY, "request_too_large"))
+            if length < 0 or length > limit:
+                self._send(413, {"ok": False, "error": too_large if length > 0 else "bad_request"})
+                return
+            if not limiter.allow(self._client_ip(), route):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                self._send(400, {"ok": False, "error": "bad_request"})
+                return
+            try:
+                result = app.handle(route, body, self._client_ip(), self.headers)
+            except LicenseError as exc:
+                self._send(exc.status, {"ok": False, "error": exc.code})
+                return
+            except Exception as exc:  # không để lộ chi tiết lỗi ra ngoài
+                self.log_error("Lỗi xử lý %s: %r", route, exc)
+                self._send(500, {"ok": False, "error": "server_error"})
+                return
+            self._send(200, {"ok": True, **result})
+
+        def log_message(self, fmt, *args):
+            # Không ghi body (có mật khẩu); dòng request bỏ phần ?… (vé / code đăng nhập Google nằm ở đó)
+            text = fmt % args
+            if self.path.startswith("/auth/google/"):
+                text = text.replace(self.path, self.path.split("?", 1)[0] + "?***")
+            sys.stderr.write("[%s] %s %s\n" % (self.log_date_time_string(), self._client_ip(), text))
+
+    return Handler
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):  # console Windows (cp1252) không in được tiếng Việt
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description="Máy chủ license Sky Auto Player")
+    ap.add_argument("--host", default="127.0.0.1", help="địa chỉ nghe (mặc định 127.0.0.1, sau reverse proxy)")
+    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--trust-proxy", action="store_true",
+                    help="lấy IP thật từ X-Forwarded-For / CF-Connecting-IP (chỉ bật khi đứng sau proxy)")
+    args = ap.parse_args()
+
+    app = App(LicenseDB(DB_PATH), load_signing_key())
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(app, RateLimiter(), args.trust_proxy))
+    print(f"Máy chủ license chạy tại http://{args.host}:{args.port} (dữ liệu: {DATA_DIR})")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

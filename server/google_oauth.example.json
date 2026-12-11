@@ -1,0 +1,5 @@
+{
+  "client_id": "XXXXXXXXXXXX-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com",
+  "client_secret": "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "redirect_uri": "https://sky.hxnos.com/auth/google/callback"
+}

@@ -1,0 +1,70 @@
+name: Build Windows exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Ký số (tuỳ chọn): đặt secret SIGN_PFX_BASE64 (file .pfx mã hoá base64) + SIGN_PFX_PASSWORD.
+      # Không có secret thì bỏ qua, build ra file chưa ký (installer\sign_files.ps1 chỉ cảnh báo).
+      - name: Load code signing certificate
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          if (-not $env:SIGN_PFX_BASE64) { Write-Host "Khong co chung chi ky so - build ban chua ky."; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          "SKY_SIGN_PFX=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "SKY_SIGN_PFX_PASSWORD=$env:SIGN_PFX_PASSWORD" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # build.bat tự tạo môi trường sạch .venv-build và cài requirements + nuitka → dist\SkyAutoPlayer\
+      - name: Build app (Nuitka native compile, standalone)
+        shell: cmd
+        run: build.bat
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: cmd
+        run: installer\build_installer.bat
+
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path dist/SkyAutoPlayer -DestinationPath dist/SkyAutoPlayer-portable.zip -Force
+
+      - name: Remove signing certificate
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP "sign.pfx") -Force -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkyAutoPlayer
+          path: |
+            dist/SkyAutoPlayer-portable.zip
+            dist/SkyAutoPlayer-Setup.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/SkyAutoPlayer-portable.zip
+            dist/SkyAutoPlayer-Setup.exe
+          generate_release_notes: true

@@ -1,0 +1,441 @@
+"""
+license_client.py
+-----------------
+Phía app của hệ thống tài khoản (máy chủ: server/license_server.py).
+
+App KHÔNG khoá tính năng nào nữa (từ 2026-12: Convert và Sửa nốt miễn phí, mã nguồn công khai). Tài khoản chỉ
+dùng cho Cộng đồng / Sheet trả phí. Phần phiếu mở khoá, code, nâng cấp bên dưới còn giữ cho máy chủ + test
+(tài khoản cũ đã mua vẫn còn dữ liệu), giao diện app không dùng tới.
+
+Máy chủ trả về một "phiếu" (lease) ký Ed25519: {tài khoản, mã thiết bị, hết hạn}. App kiểm chữ ký bằng
+public key nhúng sẵn (app_config.LICENSE_PUBLIC_KEY) nên:
+  - sửa file license.json không tự mở khoá được;
+  - máy chủ tạm tắt thì app vẫn dùng được tới khi phiếu hết hạn (mặc định 3 ngày);
+  - code bị thu hồi (đổi thiết bị) → lần kiểm tra online kế tiếp app khoá lại.
+
+Nâng cấp tài khoản: khách chuyển khoản theo thông tin máy chủ trả về (resp["payment"]: số tài khoản, số tiền,
+nội dung = mã đơn riêng của máy này, chuỗi QR VietQR). Máy chủ bật thanh toán tự động (payment["auto"]) thì
+tiền về là máy chủ tự mở khoá — trang Tài khoản hỏi lại mỗi PAY_POLL_SECONDS giây. Dự phòng: gửi ảnh chuyển
+khoản (submit_upgrade) → chủ app duyệt → tài khoản mở khoá vĩnh viễn trên máy này.
+
+Đăng nhập bằng Google (google_sign_in): app mở trình duyệt tới máy chủ (/auth/google/start), Google xong thì
+trình duyệt quay về một cổng tạm trên 127.0.0.1 của app kèm vé dùng 1 lần; app đổi vé + verifier bí mật (như PKCE)
+lấy phiên. Google chưa gắn tài khoản → tạo tài khoản mới (google_register) hoặc gắn tài khoản cũ bằng tên + mật
+khẩu cũ một lần (google_link). Không còn đăng nhập bằng mật khẩu (máy chủ trả google_only).
+
+Mã thiết bị = SHA-256 của MachineGuid Windows (đổi khi cài lại Windows → phải xin code mới).
+Trạng thái đăng nhập lưu ở %APPDATA%\\SkyAutoPlayer\\license.json (không nằm cạnh .exe, để chép
+thư mục app sang máy khác không mang theo phiên đăng nhập).
+"""
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import app_config
+
+REFRESH_SECONDS = 30 * 60  # GUI kiểm tra lại với máy chủ mỗi 30 phút
+PENDING_REFRESH_SECONDS = 60  # đang chờ duyệt yêu cầu cấp lại → kiểm tra dày hơn để mở khoá sớm
+PAY_POLL_SECONDS = 5          # đang xem mã QR thanh toán tự động → hỏi máy chủ dày để mở khoá ngay khi tiền về
+PAY_POLL_MINUTES = 20         # ... trong tối đa bấy nhiêu phút mỗi lần mở trang Tài khoản
+TIMEOUT = 10
+UPLOAD_TIMEOUT = 60
+MAX_SOURCE_IMAGE = 30 * 1024 * 1024  # file ảnh người dùng chọn
+MAX_UPLOAD_IMAGE = 2_500_000         # sau khi nén (máy chủ nhận tối đa 3 MB)
+IMAGE_MAX_SIDE = 1800                # ảnh chụp màn hình điện thoại vẫn đọc rõ chữ
+CLOCK_SKEW = 10 * 60  # chấp nhận lệch đồng hồ 10 phút
+SIGN_IN_TIMEOUT = 5 * 60  # chờ người dùng đăng nhập Google trên trình duyệt
+# Trang hiện trong trình duyệt sau khi Google trả về app (không có dữ liệu người dùng → viết thẳng HTML)
+_DONE_PAGE = ("<!doctype html><meta charset=utf-8><title>Sky Auto Player</title>"
+              "<body style='font:16px system-ui,sans-serif;text-align:center;padding:64px'>"
+              "<h2>{title}</h2><p>{text}</p></body>")
+_DONE_TEXT = {True: ("Đã đăng nhập Google / Signed in with Google",
+                     "Quay lại Sky Auto Player — có thể đóng tab này. / Return to Sky Auto Player — you can close this tab."),
+              False: ("Chưa đăng nhập được / Sign-in didn't finish",
+                      "Quay lại Sky Auto Player để thử lại. / Return to Sky Auto Player to try again.")}
+
+
+class LicenseError(Exception):
+    """`code`: mã lỗi máy đọc (từ máy chủ, hoặc 'network', 'insecure_url', 'not_configured'...)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+_dev_override = app_config.dev_override  # biến môi trường SKY_* chỉ có tác dụng khi chạy source
+
+
+def _default_store() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home())
+    return Path(base) / "SkyAutoPlayer" / "license.json"
+
+
+def machine_device_id() -> str:
+    guid = ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            guid = str(winreg.QueryValueEx(key, "MachineGuid")[0])
+    except (ImportError, OSError):
+        pass
+    if not guid:
+        guid = f"node-{uuid.getnode():012x}"
+    return hashlib.sha256(("sky-auto-player:" + guid).encode("utf-8")).hexdigest()[:32]
+
+
+class LicenseClient:
+    def __init__(self, server_url: str | None = None, public_key: str | None = None,
+                 store_path: Path | None = None, device_id: str | None = None):
+        self.server_url = (server_url if server_url is not None else
+                           _dev_override("SKY_LICENSE_SERVER", app_config.LICENSE_SERVER_URL)).rstrip("/")
+        self._pubkey_b64 = public_key if public_key is not None else \
+            _dev_override("SKY_LICENSE_PUBKEY", app_config.LICENSE_PUBLIC_KEY)
+        self.store_path = Path(store_path or _dev_override("SKY_LICENSE_STORE", str(_default_store())))
+        self.device_id = device_id or machine_device_id()
+        self._lock = threading.RLock()
+        self.username = ""
+        self._token = ""
+        self._lease: dict | None = None
+        # Yêu cầu cấp lại gần nhất của máy này: {"status": "pending"|"rejected", "created_at", ...} hoặc None
+        self.request: dict | None = None
+        # Yêu cầu nâng cấp gần nhất của tài khoản: {"status": "pending"|"rejected", "reason", ...} hoặc None
+        self.upgrade: dict | None = None
+        # Thông tin chuyển khoản: {"bank", "account_number", "account_name", "amount", "content", "qr", "auto"}
+        # hoặc None
+        self.payment: dict | None = None
+        # Tài khoản đã mua / kích hoạt trên máy khác → không mời trả tiền nữa, chỉ "Xin cấp lại cho máy này"
+        self.purchased = False
+        self._load()
+
+    # ------------------------------------------------------------- trạng thái
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.server_url and self._pubkey_b64)
+
+    @property
+    def logged_in(self) -> bool:
+        return bool(self._token)
+
+    @property
+    def token(self) -> str:
+        """Phiên đăng nhập hiện tại (thư viện cộng đồng dùng chung tài khoản — community_client)."""
+        return self._token
+
+    def session_expired(self) -> None:
+        """Máy chủ báo phiên hết hạn (vd từ API cộng đồng) → đăng xuất ở máy này, giữ tên tài khoản."""
+        self._clear()
+
+    @property
+    def request_pending(self) -> bool:
+        return bool(self.request and self.request.get("status") == "pending")
+
+    @property
+    def upgrade_pending(self) -> bool:
+        return bool(self.upgrade and self.upgrade.get("status") == "pending")
+
+    @property
+    def payment_auto(self) -> bool:
+        """Máy chủ đã bật thanh toán tự động: tiền về đúng nội dung là tự mở khoá."""
+        return bool(self.payment and self.payment.get("auto"))
+
+    @property
+    def waiting_approval(self) -> bool:
+        """Đang chờ chủ app duyệt (cấp lại hoặc nâng cấp) → GUI kiểm tra dày hơn."""
+        return self.request_pending or self.upgrade_pending
+
+    def is_unlocked(self) -> bool:
+        with self._lock:
+            return self._lease_info(self._lease) is not None
+
+    def lease_expires(self) -> float | None:
+        with self._lock:
+            info = self._lease_info(self._lease)
+            return float(info["exp"]) if info else None
+
+    def _lease_info(self, lease) -> dict | None:
+        """Kiểm phiếu: đúng chữ ký, đúng tài khoản, đúng thiết bị, còn hạn. Sai → None."""
+        if not lease or not self._pubkey_b64 or not self.username:
+            return None
+        try:
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(self._pubkey_b64))
+            payload = base64.b64decode(lease["payload"])
+            pub.verify(base64.b64decode(lease["sig"]), payload)
+            data = json.loads(payload)
+        except (ImportError, InvalidSignature, KeyError, TypeError, ValueError):
+            return None
+        now = time.time()
+        if data.get("d") != self.device_id or str(data.get("u", "")).lower() != self.username.lower():
+            return None
+        if not (data.get("iat", 0) - CLOCK_SKEW <= now <= data.get("exp", 0)):
+            return None  # hết hạn, hoặc đồng hồ máy bị chỉnh lùi về trước lúc cấp phiếu
+        return data
+
+    # ---------------------------------------------------------------- lưu file
+
+    def _load(self):
+        try:
+            data = json.loads(self.store_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and data.get("server") == self.server_url:
+            self.username = str(data.get("username") or "")
+            self._token = str(data.get("token") or "")
+            self._lease = data.get("lease") if isinstance(data.get("lease"), dict) else None
+            self.request = data.get("request") if isinstance(data.get("request"), dict) else None
+            self.upgrade = data.get("upgrade") if isinstance(data.get("upgrade"), dict) else None
+            self.payment = data.get("payment") if isinstance(data.get("payment"), dict) else None
+            self.purchased = bool(data.get("purchased"))
+
+    def _save(self):
+        data = {"server": self.server_url, "username": self.username, "token": self._token,
+                "lease": self._lease, "request": self.request, "upgrade": self.upgrade, "payment": self.payment,
+                "purchased": self.purchased}
+        try:
+            self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.store_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(tmp, self.store_path)
+        except OSError:
+            pass
+
+    def _apply(self, resp: dict, token: str | None = None):
+        with self._lock:
+            if token is not None:
+                self._token = token
+            self.username = str(resp.get("username") or self.username)
+            lease = resp.get("lease")
+            self._lease = lease if resp.get("licensed") and self._lease_info(lease) else None
+            req = resp.get("request")
+            self.request = req if isinstance(req, dict) and not self._lease else None
+            upg, pay = resp.get("upgrade"), resp.get("payment")
+            self.upgrade = upg if isinstance(upg, dict) and not self._lease else None
+            self.payment = pay if isinstance(pay, dict) and not self._lease else None
+            self.purchased = bool(resp.get("purchased")) and not self._lease
+            self._save()
+
+    def _clear(self, keep_username: bool = True):
+        with self._lock:
+            self._token = ""
+            self._lease = None
+            self.request = None
+            self.upgrade = None
+            self.payment = None
+            self.purchased = False
+            if not keep_username:
+                self.username = ""
+            self._save()
+
+    # -------------------------------------------------------------------- HTTP
+
+    def _check_url(self) -> None:
+        if not self.configured:
+            raise LicenseError("not_configured")
+        parsed = urlparse(self.server_url)
+        local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        if parsed.scheme != "https" and not (parsed.scheme == "http" and local):
+            raise LicenseError("insecure_url")  # không gửi phiên đăng nhập qua http thường
+
+    def _post(self, route: str, body: dict, timeout: float = TIMEOUT) -> dict:
+        self._check_url()
+        req = urllib.request.Request(
+            self.server_url + route, data=json.dumps(body).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json",
+                     "User-Agent": f"SkyAutoPlayer/{app_config.APP_VERSION}"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            try:
+                data = json.loads(exc.read() or b"{}")
+            except ValueError:
+                data = {}
+            raise LicenseError(str(data.get("error") or f"http_{exc.code}")) from None
+        except (urllib.error.URLError, OSError, ValueError):
+            raise LicenseError("network") from None
+        if not isinstance(data, dict) or not data.get("ok"):
+            raise LicenseError(str((data or {}).get("error") or "server_error"))
+        return data
+
+    # ------------------------------------------------------------ thao tác
+
+    def google_sign_in(self, open_browser=None, cancel: threading.Event | None = None,
+                       timeout: float = SIGN_IN_TIMEOUT) -> dict | None:
+        """Đăng nhập bằng Google qua trình duyệt (chặn tới khi xong — gọi ở luồng phụ).
+        Trả None = đã đăng nhập; {"link", "email", "suggested"} = Google chưa gắn tài khoản nào → gọi
+        google_register(link, tên) hoặc google_link(link, tên cũ, mật khẩu cũ).
+        Lỗi: LicenseError('cancelled' | 'timeout' | mã máy chủ, vd 'not_configured', 'google_failed')."""
+        self._check_url()
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode()
+        result: dict = {}
+        got = threading.Event()
+
+        class Callback(BaseHTTPRequestHandler):
+            def do_GET(self):
+                path, _, query = self.path.partition("?")
+                q = {k: v[0] for k, v in parse_qs(query).items() if v}
+                if path != "/callback" or not (q.get("ticket") or q.get("error")) or got.is_set():
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                result.update(ticket=q.get("ticket", ""), error=q.get("error", ""))
+                title, text = _DONE_TEXT[bool(result["ticket"])]
+                raw = _DONE_PAGE.format(title=title, text=text).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(raw)
+                got.set()
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Callback)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
+        try:
+            url = f"{self.server_url}/auth/google/start?" + urlencode(
+                {"client": "app", "port": server.server_address[1], "challenge": challenge})
+            if not (open_browser or webbrowser.open)(url) and open_browser is None:
+                raise LicenseError("no_browser")
+            deadline = time.monotonic() + timeout
+            while not got.wait(0.2):
+                if cancel is not None and cancel.is_set():
+                    raise LicenseError("cancelled")
+                if time.monotonic() > deadline:
+                    raise LicenseError("timeout")
+        finally:
+            server.shutdown()
+            server.server_close()
+        if result.get("error"):
+            raise LicenseError(result["error"])
+        resp = self._post("/api/auth/google", {"ticket": result["ticket"], "verifier": verifier,
+                                               "device_id": self.device_id})
+        if resp.get("need_account"):
+            return {"link": str(resp.get("link") or ""), "email": str(resp.get("email") or ""),
+                    "suggested": str(resp.get("suggested") or "")}
+        self._apply(resp, token=resp.get("token", ""))
+        return None
+
+    def google_register(self, link: str, username: str) -> None:
+        """Google chưa gắn tài khoản → tạo tài khoản mới tên `username`."""
+        resp = self._post("/api/auth/google-register", {"link": link, "username": username,
+                                                        "device_id": self.device_id})
+        self._apply(resp, token=resp.get("token", ""))
+
+    def google_link(self, link: str, username: str, password: str) -> None:
+        """Gắn Google vào tài khoản cũ (tên + mật khẩu cũ, chỉ cần một lần)."""
+        resp = self._post("/api/auth/google-link", {"link": link, "username": username, "password": password,
+                                                    "device_id": self.device_id})
+        self._apply(resp, token=resp.get("token", ""))
+
+    def activate(self, code: str) -> None:
+        if not self._token:
+            raise LicenseError("not_logged_in")
+        resp = self._post("/api/activate", {"token": self._token, "code": code, "device_id": self.device_id})
+        self._apply(resp)
+
+    def request_device(self, note: str = "") -> None:
+        """Xin cấp lại quyền cho máy này (đã kích hoạt code trên máy khác / cài lại Windows).
+        Chủ app duyệt trên máy chủ → lần kiểm tra kế tiếp app tự mở khoá."""
+        if not self._token:
+            raise LicenseError("not_logged_in")
+        resp = self._post("/api/request_device", {"token": self._token, "device_id": self.device_id,
+                                                  "note": note})
+        self._apply(resp)
+
+    def submit_upgrade(self, image_path, note: str = "") -> None:
+        """Gửi ảnh chuyển khoản để nâng cấp tài khoản (vĩnh viễn). Chủ app duyệt → app tự mở khoá.
+        Gửi lại thì thay ảnh cũ đang chờ."""
+        if not self._token:
+            raise LicenseError("not_logged_in")
+        data = prepare_image(image_path)
+        resp = self._post("/api/upgrade", {"token": self._token, "device_id": self.device_id, "note": note,
+                                           "image": base64.b64encode(data).decode("ascii")},
+                          timeout=UPLOAD_TIMEOUT)
+        self._apply(resp)
+
+    def refresh(self) -> None:
+        """Hỏi lại máy chủ. Mất mạng → giữ phiếu cũ (còn hạn thì vẫn mở khoá) và báo 'network'."""
+        if not self._token:
+            return
+        try:
+            resp = self._post("/api/status", {"token": self._token, "device_id": self.device_id})
+        except LicenseError as exc:
+            if exc.code in ("not_logged_in", "account_disabled"):
+                self._clear()
+            raise
+        self._apply(resp)
+
+    def logout(self) -> None:
+        token = self._token
+        self._clear()
+        if token:
+            try:
+                self._post("/api/logout", {"token": token})
+            except LicenseError:
+                pass  # đã xoá phiên ở máy này; máy chủ tự hết hạn phiên sau
+
+
+def prepare_image(path) -> bytes:
+    """Đọc ảnh chuyển khoản, xoay đúng chiều, thu nhỏ cạnh dài về IMAGE_MAX_SIDE, nén JPEG.
+    Lỗi (không phải ảnh, quá lớn...) → LicenseError('bad_image' / 'image_too_large')."""
+    import io
+    try:
+        size = Path(path).stat().st_size
+    except OSError:
+        raise LicenseError("bad_image") from None
+    if size > MAX_SOURCE_IMAGE:
+        raise LicenseError("image_too_large")
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise LicenseError("bad_image") from None
+    try:
+        with Image.open(path) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode in ("RGBA", "LA", "P"):
+                img = img.convert("RGBA")
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                bg.paste(img, mask=img.getchannel("A"))
+                img = bg
+            else:
+                img = img.convert("RGB")
+            img.thumbnail((IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
+            for quality in (85, 70, 55):
+                buf = io.BytesIO()
+                img.save(buf, "JPEG", quality=quality, optimize=True)
+                if buf.tell() <= MAX_UPLOAD_IMAGE:
+                    return buf.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise LicenseError("bad_image") from None
+    raise LicenseError("image_too_large")
+
+
+_client: LicenseClient | None = None
+
+
+def get_client() -> LicenseClient:
+    global _client
+    if _client is None:
+        _client = LicenseClient()
+    return _client

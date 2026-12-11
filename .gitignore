@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build (PyInstaller) — build.bat tự tạo môi trường sạch .venv-build
+.venv-build/
+build/
+dist/
+*.spec
+
+# Nuitka build artifacts (khi build không dùng --output-dir=dist)
+*.build/
+*.dist/
+*.onefile-build/
+# lang.cfg do trình cài đặt ghi (ngôn ngữ cài) — không commit
+lang.cfg
+
+# Cài đặt cá nhân của app
+settings.json
+
+# Sheet bài hát: không đưa lên repo (bản quyền) — mỗi người tự convert/import
+sheets/*
+!sheets/.gitkeep
+
+# Kết quả nhận dạng bản nhạc (OMR) — cache cục bộ
+omr_cache/
+
+# Môi trường ảo riêng cho oemer (OMR)
+.venv-omr/
+
+# Dữ liệu máy chủ license (DB tài khoản + khoá ký bí mật) — KHÔNG đưa lên repo
+server/data/
+# Khoá bí mật (vd khoá cập nhật nếu lỡ chép vào đây — chỗ đúng: %APPDATA%\SkyAutoPlayer-release\)
+*.pem
+
+# Yêu thích + playlist của từng người (playlists.py)
+playlists.json
+
+# Trang web cộng đồng đã tách sang repo riêng ../sky_web (site/). Bản sao chép tạm vào đây để thử thì không commit
+server/web/
+
+# Tiếng mẫu nhạc cụ (thu từ game Sky — bản quyền thatgamecompany): không đưa lên repo công khai.
+# Bản .exe vẫn kèm nếu có thư mục này trên máy build; thiếu thì instrument.py dùng tiếng tổng hợp.
+assets/sounds/

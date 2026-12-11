@@ -1,0 +1,32 @@
+# File này chạy cùng docker-compose.yml gốc trong ~/server:
+#   docker compose -f docker-compose.yml -f sky-license/docker-compose-sky-license.yml up -d --no-deps sky-license
+#
+# Máy chủ license Sky Auto Player (license.hxnos.com): tài khoản + code mở khoá Convert / Sửa nốt.
+# Code ở sky-license/app (chỉ đọc), DB + khoá ký bí mật ở sky-license/data (sao lưu định kỳ!).
+# Cấp code: bash ~/server/sky-license/admin.sh issue <tài_khoản> --note "..."
+
+services:
+
+  sky-license:
+    build: ./sky-license
+    container_name: sky-license
+    restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /app
+    command: python license_server.py --host 0.0.0.0 --port 8787 --trust-proxy
+    environment:
+      SKY_LICENSE_DATA: /data
+      PYTHONUNBUFFERED: "1"
+      # Tên miền chính của trang web: mở trang chủ ở license.hxnos.com → chuyển sang đây (API vẫn ở license)
+      SKY_WEB_HOST: sky.hxnos.com
+    volumes:
+      - ./sky-license/app:/app:ro
+      - ./sky-license/data:/data
+    ports:
+      - "127.0.0.1:8790:8787"
+    # Nhật ký truy cập (IP + đường dẫn) chỉ giữ giới hạn: 3 file × 5 MB, cũ hơn tự bị xoá (PRIVACY.md)
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

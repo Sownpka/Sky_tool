@@ -1,0 +1,4 @@
+# File .bat cần CRLF để cmd.exe chạy đúng (kể cả khi tải repo dạng zip)
+*.bat text eol=crlf
+# Script shell chạy trên Linux cần LF
+*.sh text eol=lf

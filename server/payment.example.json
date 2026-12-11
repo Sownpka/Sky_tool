@@ -1,0 +1,8 @@
+{
+  "bank": "Tên ngân hàng (vd: MB Bank)",
+  "bank_bin": "970422",
+  "account_number": "SỐ TÀI KHOẢN",
+  "account_name": "TEN CHU TAI KHOAN",
+  "amount": 50000,
+  "sepay_api_key": ""
+}
