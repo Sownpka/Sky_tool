@@ -225,6 +225,39 @@ class OmrPackFlowTest(unittest.TestCase):
             releases.publish_omr(src, releases.sign(self.key, setup, "1.0"), self.releases_dir, self.omr_path)
         self.assertFalse(self.omr_path.exists())
 
+    GH = "https://github.com/Sownpka/Sky_tool/releases/download/omr-1.0/SkyAutoPlayer-OMR-1.0.zip"
+
+    def test_pack_hosted_on_github(self):
+        src = make_zip(self.dir / "p.zip", GOOD_FILES)
+        manifest = releases.sign_omr(self.key, src, "1.0", url=self.GH)
+        # máy chủ chỉ giữ bản tin, không cần (và không chép) file
+        releases.publish_omr(None, manifest, self.releases_dir, self.omr_path)
+        self.assertFalse(self.releases_dir.exists() and any(self.releases_dir.iterdir()))
+        info = self.client().check()
+        self.assertEqual(info.url, self.GH)
+        self.assertEqual(info.size, src.stat().st_size)
+        self.assertEqual(info.sha256, releases.sha256_file(src))
+        # có file thì vẫn so khớp
+        other = make_zip(self.dir / "q.zip", {"python.exe": b"other"})
+        with self.assertRaises(releases.ReleaseError):
+            releases.publish_omr(other, manifest, self.releases_dir, self.omr_path)
+        releases.publish_omr(src, manifest, self.releases_dir, self.omr_path)
+
+    def test_github_url_checks(self):
+        src = make_zip(self.dir / "p.zip", GOOD_FILES)
+        for bad in ("http://github.com/a/b/releases/download/t/SkyAutoPlayer-OMR-1.0.zip",     # không https
+                    "https://evil.example/a/b/releases/download/t/SkyAutoPlayer-OMR-1.0.zip",  # không phải GitHub
+                    "https://github.com/a/b/releases/download/t/SkyAutoPlayer-OMR-2.0.zip",    # sai phiên bản
+                    "https://github.com/a/b/releases/download/t/../SkyAutoPlayer-OMR-1.0.zip",
+                    "https://github.com/a/b/releases/download/../SkyAutoPlayer-OMR-1.0.zip",
+                    "https://github.com/a/b/blob/main/SkyAutoPlayer-OMR-1.0.zip"):
+            with self.assertRaises(releases.ReleaseError, msg=bad):
+                releases.sign_omr(self.key, src, "1.0", url=bad)
+        # bản tin trỏ tới máy chủ này mà thiếu file → từ chối
+        with self.assertRaises(releases.ReleaseError):
+            releases.publish_omr(None, releases.sign_omr(self.key, src, "1.0"), self.releases_dir, self.omr_path)
+        self.assertFalse(self.omr_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

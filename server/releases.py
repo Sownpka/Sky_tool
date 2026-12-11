@@ -20,6 +20,9 @@ ghi update.json y nguyên. Máy chủ chỉ phục vụ file có tên đúng m�
 Gói đọc ảnh / PDF (OMR — installer/build_omr_pack.py): cùng cách làm, bản tin riêng data/omr.json có
 "t": "omr" (app không nhầm với bản cập nhật), file SkyAutoPlayer-OMR-<v>.zip (OMR_FILE_RE). Phát hành bằng
 `admin.py omr-release <zip> --manifest <omr.json đã ký>` (publish_omr_pack.ps1 làm hộ).
+Gói OMR nặng (~260 MB) có thể nằm trên GitHub Releases của repo công khai thay vì máy chủ nhà: ký bản tin với
+url = link GitHub (sign_update.py sign-omr --url), máy chủ chỉ giữ bản tin (`admin.py omr-release --manifest`,
+không cần file). App vẫn kiểm chữ ký + kích thước + SHA-256 nên file trên GitHub bị tráo cũng không cài được.
 """
 
 import base64
@@ -35,6 +38,9 @@ from urllib.parse import urlsplit
 VERSION_RE = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}$")
 FILE_RE = re.compile(r"^SkyAutoPlayer-Setup-\d{1,4}(\.\d{1,4}){1,3}\.exe$")
 OMR_FILE_RE = re.compile(r"^SkyAutoPlayer-OMR-\d{1,4}(\.\d{1,4}){1,3}\.zip$")
+# Link tải gói OMR trên GitHub Releases: https://github.com/<chủ>/<repo>/releases/download/<tag>/<tên gói>
+GITHUB_OMR_URL_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/"
+                               r"[A-Za-z0-9][A-Za-z0-9_.+-]*/(SkyAutoPlayer-OMR-\d{1,4}(?:\.\d{1,4}){1,3}\.zip)$")
 MAX_SETUP_SIZE = 300 * 1024 * 1024
 MAX_OMR_SIZE = 1024 * 1024 * 1024
 MAX_NOTES = 4000
@@ -160,6 +166,12 @@ def omr_download_url(version: str, digest: str) -> str:
     return f"/download/{omr_file_name(version)}?sha={digest[:12]}"
 
 
+def external_omr_url_ok(url, version: str) -> bool:
+    """url là link GitHub Releases đúng mẫu, tên file khớp phiên bản gói."""
+    m = GITHUB_OMR_URL_RE.match(url if isinstance(url, str) else "")
+    return bool(m) and m.group(1) == omr_file_name(version)
+
+
 def sign(update_key, src, version: str, notes_vi: str = "", notes_en: str = "", required: bool = False) -> dict:
     """Bản tin đã ký cho file cài `src` (chạy trên máy build, có khoá cập nhật)."""
     if parse_version(version) is None:
@@ -172,14 +184,18 @@ def sign(update_key, src, version: str, notes_vi: str = "", notes_en: str = "", 
                        version if required else "")
 
 
-def sign_omr(update_key, src, version: str) -> dict:
-    """Bản tin đã ký cho gói OMR `src` (máy build)."""
+def sign_omr(update_key, src, version: str, url: str | None = None) -> dict:
+    """Bản tin đã ký cho gói OMR `src` (máy build). url = link GitHub Releases nếu gói để trên GitHub,
+    None = máy chủ license tự phục vụ file (/download/...)."""
     if parse_version(version) is None:
         raise ReleaseError("Phiên bản phải có dạng số, vd 1.0")
+    if url is not None and not external_omr_url_ok(url, version):
+        raise ReleaseError(f"Link GitHub phải có dạng https://github.com/<chủ>/<repo>/releases/download/<tag>/"
+                           f"{omr_file_name(version)}")
     src = Path(src)
     size = _check_omr_file(src)
     digest = sha256_file(src)
-    return make_omr(update_key, version, omr_download_url(version, digest), digest, size)
+    return make_omr(update_key, version, url or omr_download_url(version, digest), digest, size)
 
 
 def decode_manifest(manifest, kind: str = "update") -> dict:
@@ -230,11 +246,21 @@ def publish(src, manifest: dict, releases_dir: Path, update_path: Path, force: b
 
 def publish_omr(src, manifest: dict, releases_dir: Path, omr_path: Path) -> dict:
     """Phát hành gói OMR `src` kèm bản tin đã ký `manifest` (ghi data/omr.json). App luôn lấy gói đang phát
-    hành khi người dùng bấm cài, nên không bắt phiên bản phải tăng."""
+    hành khi người dùng bấm cài, nên không bắt phiên bản phải tăng.
+    Bản tin trỏ tới GitHub Releases → không cần `src` (có thì vẫn so khớp), máy chủ không giữ file."""
     info = decode_manifest(manifest, "omr")
     version = str(info.get("v") or "")
     if parse_version(version) is None:
         raise ReleaseError("Phiên bản trong bản tin không hợp lệ.")
+    if external_omr_url_ok(info.get("url"), version):
+        if src is not None:
+            src = Path(src)
+            if info.get("sha256") != sha256_file(src) or info.get("size") != _check_omr_file(src):
+                raise ReleaseError("Bản tin không khớp file gói (SHA-256 / kích thước) — ký lại cho đúng file.")
+        _write_atomic(Path(omr_path), json.dumps({"payload": manifest["payload"], "sig": manifest["sig"]}, indent=2))
+        return current_info(omr_path)
+    if src is None:
+        raise ReleaseError("Thiếu file gói (bản tin trỏ tới máy chủ này, không phải GitHub).")
     src = Path(src)
     size = _check_omr_file(src)
     digest = sha256_file(src)

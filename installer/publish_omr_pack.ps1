@@ -10,12 +10,17 @@ Quy trinh:
 
 Script KY ban tin goi ngay tren may nay bang khoa cap nhat (installer\sign_update.py sign-omr - khoa khong bao
 gio len may chu), chep goi + omr.json len home server (scp) roi chay `admin.sh omr-release` trong container.
+
+Goi de tren GitHub Releases (do ton bang thong may chu nha): tai file zip len Release cua repo truoc
+(vd tag omr-2.0), roi chay voi -GitHubUrl <link tai file do>. Script chi ky + gui ban tin, khong chep goi.
+  .\installer\publish_omr_pack.ps1 -Version 2.0 -GitHubUrl https://github.com/Sownpka/Sky_tool/releases/download/omr-2.0/SkyAutoPlayer-OMR-2.0.zip
 #>
 param(
     [string]$Version = "1.0",
     [switch]$Yes,
     [string]$SshHost = "hxnos-ts",
-    [string]$RemoteDir = "server/sky-license"   # tinh tu thu muc home tren may chu
+    [string]$RemoteDir = "server/sky-license",  # tinh tu thu muc home tren may chu
+    [string]$GitHubUrl = ""                     # link goi tren GitHub Releases (trong = may chu giu file)
 )
 $ErrorActionPreference = "Stop"
 
@@ -66,18 +71,24 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("sky-omr-" + [guid]::NewGuid().ToSt
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $manifest = Join-Path $tmp "omr.json"
-    & $py (Join-Path $root "installer\sign_update.py") sign-omr $pack --version $Version --out $manifest
+    $signArgs = @((Join-Path $root "installer\sign_update.py"), "sign-omr", $pack, "--version", $Version, "--out", $manifest)
+    if ($GitHubUrl) { $signArgs += @("--url", $GitHubUrl) }
+    & $py @signArgs
     if ($LASTEXITCODE -ne 0) { throw "Ky ban tin that bai." }
 
     $incoming = "$RemoteDir/data/incoming"
     Invoke-Remote @($SshHost, "mkdir -p $incoming")
-    $sha = (Get-FileHash $pack -Algorithm SHA256).Hash.ToLower()
-    Send-Resumable $pack "$incoming/$name" $sha $tmp
+    $remoteFile = ""
+    if (-not $GitHubUrl) {
+        $sha = (Get-FileHash $pack -Algorithm SHA256).Hash.ToLower()
+        Send-Resumable $pack "$incoming/$name" $sha $tmp
+        $remoteFile = "/data/incoming/$name "
+    }
     & scp -o BatchMode=yes -o ClearAllForwardings=yes $manifest "${SshHost}:$incoming/"
     if ($LASTEXITCODE -ne 0) { throw "scp that bai (ma $LASTEXITCODE)." }
 
     # Trong container, $RemoteDir/data = /data
-    $cmd = "bash $RemoteDir/admin.sh omr-release /data/incoming/$name --manifest /data/incoming/omr.json; " +
+    $cmd = "bash $RemoteDir/admin.sh omr-release $remoteFile--manifest /data/incoming/omr.json; " +
            "code=`$?; rm -f $incoming/$name $incoming/omr.json; exit `$code"
     Invoke-Remote @($SshHost, $cmd)
     Write-Host "Xong. Kiem tra: ssh $SshHost bash $RemoteDir/admin.sh omr-info" -ForegroundColor Green

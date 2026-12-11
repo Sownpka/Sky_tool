@@ -53,6 +53,8 @@ Công cụ của chủ app để quản lý tài khoản và code mở khoá (ch
     python admin.py release-info               bản cập nhật đang phát hành
     python admin.py release-withdraw           ngừng phát hành (app thôi thấy thông báo)
     python admin.py omr-release <gói.zip> --manifest <omr.json>
+    python admin.py omr-release --manifest <omr.json>   gói để trên GitHub Releases (bản tin ký với --url):
+                                               máy chủ chỉ giữ bản tin, không cần file
                                                phát hành gói đọc ảnh / PDF (installer/build_omr_pack.py) — app
                                                tải gói này khi khách bấm «Cài công cụ đọc PDF»; publish_omr_pack.ps1
     python admin.py omr-info                   gói đọc ảnh / PDF đang phát hành
@@ -452,11 +454,11 @@ def cmd_omr_info(_args):
     if not info:
         print("Chưa phát hành gói đọc ảnh / PDF nào.")
         return
-    name = releases.file_name_from_url(info.get("url"))
-    path = releases.release_file(RELEASES_DIR, name)
+    external = releases.external_omr_url_ok(info.get("url"), str(info.get("v") or ""))
+    path = external or releases.release_file(RELEASES_DIR, releases.file_name_from_url(info.get("url")))
     print(f"Gói:       {info.get('v')}   phát hành {fmt_ts(info.get('iat'))}")
     print(f"File:      {info.get('url')}  ({int(info.get('size') or 0) / 1024 / 1024:.0f} MB)"
-          + ("" if path else "  ⚠ KHÔNG CÒN FILE"))
+          + (" — trên GitHub" if external else "" if path else "  ⚠ KHÔNG CÒN FILE"))
     print(f"SHA-256:   {info.get('sha256')}")
 
 
@@ -623,7 +625,8 @@ def main():
     p.set_defaults(func=cmd_release_info)
     sub.add_parser("release-withdraw").set_defaults(func=cmd_release_withdraw)
     p = sub.add_parser("omr-release")
-    p.add_argument("file", help="gói SkyAutoPlayer-OMR-<v>.zip (installer/build_omr_pack.py)")
+    p.add_argument("file", nargs="?", help="gói SkyAutoPlayer-OMR-<v>.zip (installer/build_omr_pack.py); "
+                                           "bỏ trống khi bản tin trỏ tới GitHub Releases")
     p.add_argument("--manifest", required=True, help="omr.json đã ký bằng installer/sign_update.py sign-omr")
     p.set_defaults(func=cmd_omr_release)
     sub.add_parser("omr-info").set_defaults(func=cmd_omr_info)

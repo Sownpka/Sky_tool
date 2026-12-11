@@ -9,6 +9,8 @@ Ký bản tin cập nhật OFFLINE trên máy Windows build app (khoá cập nh�
                                     [--version 1.1.0] [--notes-file vi.txt] [--notes-en-file en.txt] [--required]
     python installer/sign_update.py sign-omr dist/SkyAutoPlayer-OMR-1.0.zip --version 1.0 --out omr.json
                                     ký gói đọc ảnh / PDF (cùng khoá; bản tin "t": "omr")
+        thêm --url https://github.com/<chủ>/<repo>/releases/download/<tag>/SkyAutoPlayer-OMR-<v>.zip
+                                    khi gói để trên GitHub Releases thay vì máy chủ
 
 Khoá bí mật mặc định: %APPDATA%\\SkyAutoPlayer-release\\update_signing_key.pem (đổi bằng biến SKY_UPDATE_KEY).
 SAO LƯU KHOÁ NÀY. Mất khoá thì các bản đã cài không nhận được bản cập nhật nào nữa (phải cài tay bản mới có
@@ -124,7 +126,7 @@ def cmd_sign_omr(args):
     if public_b64(key) != config_key():
         sys.exit("Khoá cập nhật không khớp app_config.UPDATE_PUBLIC_KEY → app sẽ từ chối bản tin.")
     try:
-        manifest = releases.sign_omr(key, args.pack, args.version)
+        manifest = releases.sign_omr(key, args.pack, args.version, args.url)
     except releases.ReleaseError as exc:
         sys.exit(str(exc))
     Path(args.out).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -153,6 +155,7 @@ def main():
     p.add_argument("pack", help="file SkyAutoPlayer-OMR-<v>.zip")
     p.add_argument("--version", required=True, help="phiên bản gói, vd 1.0 (khớp tên file)")
     p.add_argument("--out", required=True, help="file bản tin đã ký (omr.json)")
+    p.add_argument("--url", help="link tải gói trên GitHub Releases (bỏ trống = máy chủ license phục vụ file)")
     p.set_defaults(func=cmd_sign_omr)
     args = ap.parse_args()
     args.func(args)
