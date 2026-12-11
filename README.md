@@ -44,22 +44,18 @@
 ### Tải về & chạy
 
 **Cách 1 — trình cài đặt (khuyến nghị):**
-1. Vào trang [Releases](../../releases) và tải `SkyAutoPlayer-Setup.exe`.
+1. Vào trang [tải về](https://sky.hxnos.com/#/download) và tải `SkyAutoPlayer-Setup.exe` (trang có mã SHA-256 để kiểm tra file).
 2. Mở file, **chọn ngôn ngữ cài đặt** (Tiếng Việt / English) rồi cài. App chạy đúng ngôn ngữ đã chọn. Cài theo người dùng (không cần quyền admin); `sheets\` và cài đặt nằm trong thư mục cài.
 3. **Tự cập nhật:** khi có bản mới, app hiện thông báo. Bấm **Cập nhật ngay** là app tự tải, cài rồi mở lại (bài hát và cài đặt vẫn giữ nguyên).
 
-**Cách 2 — bản rời (không cần cài):**
-1. Tải `SkyAutoPlayer-portable.zip` từ [Releases](../../releases).
-2. Giải nén vào một thư mục riêng (VD `Documents\SkyAutoPlayer`) rồi mở `SkyAutoPlayer.exe` trong đó. Thư mục `sheets\` sẽ được tạo cạnh file exe. (Bản rời mặc định Tiếng Việt, không tự cập nhật.)
-
 > Windows SmartScreen có thể cảnh báo vì file chưa ký số → bấm **More info → Run anyway**.
-> Một số phần mềm diệt virus có thể báo nhầm vì app giả lập bàn phím; **toàn bộ mã nguồn công khai ở repo này** — bạn có thể đọc code hoặc chạy từ source (cách 3) để tự kiểm tra.
+> Một số phần mềm diệt virus có thể báo nhầm vì app giả lập bàn phím; **toàn bộ mã nguồn công khai ở repo này** — bạn có thể đọc code hoặc chạy từ source (cách 2) để tự kiểm tra.
 
-**Cách 3 — chạy từ source (Python 3.10+):**
+**Cách 2 — chạy từ source (Python 3.10+):**
 
 ```powershell
-git clone <link-repo>
-cd sky_tool
+git clone https://github.com/Sownpka/Sky_tool.git
+cd Sky_tool
 pip install -r requirements.txt
 python main.py
 ```
@@ -200,15 +196,16 @@ Phát hành bản cập nhật cho app đã cài: tăng `APP_VERSION` trong `app
 
 ### Download & run
 
-**Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from [Releases](../../releases), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
+**Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from the [download page](https://sky.hxnos.com/#/download) (it lists the SHA-256 so you can verify the file), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
 When a new version is out, the app tells you — click **Update now** and it downloads, installs and reopens itself (your songs and settings are kept).
 
-**Option 2 — portable:** download `SkyAutoPlayer-portable.zip`, extract it to its own folder and run `SkyAutoPlayer.exe` inside. A `sheets\` folder is created next to it. (The portable build defaults to Vietnamese and doesn't update itself.)
 SmartScreen may warn if the file is unsigned → **More info → Run anyway**.
 
-**Option 3 — from source (Python 3.10+):**
+**Option 2 — from source (Python 3.10+):**
 
 ```powershell
+git clone https://github.com/Sownpka/Sky_tool.git
+cd Sky_tool
 pip install -r requirements.txt
 python main.py
 ```
