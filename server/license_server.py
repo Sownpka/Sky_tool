@@ -405,7 +405,8 @@ class App:
         """GET /api/avatar/<tên> → ảnh đại diện (tài khoản bị khoá / chưa có ảnh → None)."""
         if not USERNAME_RE.match(username or "") or self.db is None:
             return None
-        user = self.db.find_user(username)
+        with self.db._lock:  # trang tải hàng chục ảnh cùng lúc → đọc DB tuần tự (1 kết nối sqlite dùng chung)
+            user = self.db.find_user(username)
         if not user or user["disabled"]:
             return None
         return self.avatars.get(user["id"])
@@ -415,10 +416,12 @@ class App:
         if self.community is None or not sheet_id.isdigit():
             return None
         try:
-            row = self.community.store.get(sheet_id)
+            with self.db._lock:  # như avatar(): nhiều yêu cầu ảnh cùng lúc
+                row = self.community.store.get(sheet_id)
+                title, artist = row["title"], row["artist"] or ""
         except LicenseError:
             return None
-        return self.covers.get(row["title"], row["artist"] or "")
+        return self.covers.get(title, artist)  # có thể chờ tìm ảnh vài giây: ngoài khoá
 
     def handle(self, route: str, body: dict, ip: str = "", headers=None) -> dict:
         if route == "/api/pay/sepay":

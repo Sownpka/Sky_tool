@@ -205,6 +205,11 @@ class MediaHttpTest(unittest.TestCase):
         self.assertIn("max-age", headers["Cache-Control"])
         self.assertEqual(self.get("/api/cover/99999")[0], 404)
         self.assertEqual(self.get("/api/cover/abc")[0], 404)
+        # trang web tải cả loạt ảnh cùng lúc: không được lỗi sqlite khi đọc song song
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(24) as pool:
+            codes = list(pool.map(lambda _: self.get(f"/api/cover/{sheet['id']}")[0], range(96)))
+        self.assertEqual(set(codes), {200})
         self.app.community.store.admin_set_status(sheet["id"], "hidden")
         self.assertEqual(self.get(f"/api/cover/{sheet['id']}")[0], 404)
 
