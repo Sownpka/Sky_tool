@@ -106,12 +106,26 @@ def _similar(a: str, b: str) -> float:
     return ratio
 
 
+def _artist_in_title(title: str, cand_artist: str) -> str:
+    """Tên sheet có chứa trọn tên ca sĩ của kết quả (≥ 3 chữ) → phần tên còn lại; không thì ""."""
+    fa, ft = fold(cand_artist), fold(title)
+    if len(fa.replace(" ", "")) < 3 or f" {fa} " not in f" {ft} ":
+        return ""
+    rest = " ".join(f" {ft} ".replace(f" {fa} ", " ", 1).split())
+    return rest if rest else ""
+
+
 def cover_score(title: str, artist: str, cand_title: str, cand_artist: str) -> float:
     """Độ khớp của 1 kết quả tìm (0..1); tên bài dưới MIN_TITLE_MATCH → 0 (không nhận)."""
     want, got = clean_title(title), clean_title(cand_title)
     t = max(_similar(want, got), _similar(fold(title), fold(cand_title)))
+    named = _artist_in_title(title, cand_artist) if not artist else ""
+    if named:  # tên file kiểu "Cupid - FIFTY FIFTY": bỏ phần ca sĩ rồi so tên bài
+        t = max(t, _similar(clean_title(named), got))
     if t < MIN_TITLE_MATCH:
         return 0.0
+    if named:
+        return 0.7 * t + 0.3  # đúng ca sĩ ghi trong tên
     if not artist:
         return t
     a = _similar(fold(artist), fold(cand_artist))

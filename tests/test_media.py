@@ -74,6 +74,20 @@ class TitleMatchTest(unittest.TestCase):
             self.assertEqual(media.avatar_url(bad), "", bad)
 
 
+class ArtistInTitleTest(unittest.TestCase):
+    def test_file_name_with_artist(self):
+        for title, cand in (("Cupid_-_FIFTY_FIFTY", ("Cupid", "FIFTY FIFTY")),
+                            ("Lily_-_Alan_Walker", ("Lily", "Alan Walker")),
+                            ("Alan Walker - Faded (sky cover)", ("Faded", "Alan Walker"))):
+            self.assertGreater(media.cover_score(title, "", *cand), 0.9, title)
+        # ca sĩ trùng nhưng tên bài khác → vẫn không nhận
+        self.assertEqual(media.cover_score("Cupid_-_FIFTY_FIFTY", "", "Barbie Dreams", "FIFTY FIFTY"), 0.0)
+        # tên ca sĩ quá ngắn / chỉ trùng 1 phần chữ → không coi là ca sĩ
+        self.assertEqual(media._artist_in_title("Idol IU", "IU"), "")
+        self.assertEqual(media._artist_in_title("Haru Haru", "Haru Nemuri"), "")
+        self.assertEqual(media._artist_in_title("Yoasobi", "YOASOBI"), "")
+
+
 class CoverStoreTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
