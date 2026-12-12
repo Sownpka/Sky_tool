@@ -15,6 +15,8 @@ CSP giữ nguyên (img-src 'self') và trình duyệt người xem không gọi 
 
 Tìm ảnh chạy trên 1 luồng riêng, cách nhau ít nhất SEARCH_GAP giây (Deezer giới hạn 50 lần / 5 giây, iTunes
 ~20 lần / phút), người xem chờ tối đa COVER_WAIT giây rồi nhận 404; ảnh tìm xong vẫn được lưu cho lần sau.
+Tìm sẵn (prefetch): máy chủ khởi động thì xếp hàng mọi bài công khai chưa tìm, bài mới đăng / sửa tên thì xếp hàng
+ngay — để ảnh có sẵn trước khi ai mở trang. Người đang xem được ưu tiên hơn (PRIORITY_VIEW < PRIORITY_PREFETCH).
 """
 
 import difflib
@@ -37,6 +39,8 @@ COVER_WAIT = 4.0                # người xem chờ tìm ảnh bìa tối đa (
 SEARCH_GAP = 0.35               # khoảng cách tối thiểu giữa 2 lần gọi ra ngoài (giây)
 NONE_TTL = 7 * 86400            # bài không tìm thấy ảnh: thử lại sau 7 ngày
 MIN_TITLE_MATCH = 0.72          # độ khớp tên bài tối thiểu để nhận ảnh
+PRIORITY_VIEW = 0               # có người đang chờ xem ảnh
+PRIORITY_PREFETCH = 1           # tìm sẵn chạy nền
 TIMEOUT = 8
 USER_AGENT = "SkySheets/1.0 (+cover lookup)"
 DEEZER_URL = "https://api.deezer.com/search?limit=10&q="
@@ -248,8 +252,9 @@ class CoverStore:
         self.searchers = searchers
         self.fetch = fetcher
         self.gap = gap
-        self._jobs: queue.Queue = queue.Queue(maxsize=2000)
-        self._pending: dict[str, threading.Event] = {}
+        self._jobs: queue.PriorityQueue = queue.PriorityQueue(maxsize=5000)
+        self._pending: dict[str, tuple[threading.Event, int]] = {}  # khoá → (xong, độ ưu tiên đang xếp)
+        self._seq = 0  # giữ thứ tự xếp hàng giữa các việc cùng độ ưu tiên
         self._lock = threading.Lock()
         self._worker = None
         self._last_call = 0.0
@@ -280,23 +285,52 @@ class CoverStore:
         hit = self.cached(title, artist)
         if hit is not None:
             return hit or None
-        key = cover_key(title, artist)
-        with self._lock:
-            ev = self._pending.get(key)
-            if ev is None:
-                ev = threading.Event()
-                try:
-                    self._jobs.put_nowait((key, title, artist, ev))
-                except queue.Full:
-                    return None
-                self._pending[key] = ev
-                if self._worker is None or not self._worker.is_alive():
-                    self._worker = threading.Thread(target=self._run, daemon=True)
-                    self._worker.start()
+        ev = self._enqueue(title, artist, PRIORITY_VIEW)
+        if ev is None:
+            return None
         if wait > 0:
             ev.wait(wait)
         hit = self.cached(title, artist)
         return hit or None
+
+    def prefetch(self, items) -> int:
+        """Xếp hàng tìm sẵn [(tên bài, nghệ sĩ)] chưa tìm (không chờ). Trả về số bài đã xếp."""
+        queued = 0
+        for title, artist in items:
+            title, artist = str(title or ""), str(artist or "")
+            if not searchable(title, artist) or self.cached(title, artist) is not None:
+                continue
+            with self._lock:
+                already = cover_key(title, artist) in self._pending
+            if not already and self._enqueue(title, artist, PRIORITY_PREFETCH) is not None:
+                queued += 1
+        return queued
+
+    def idle(self, timeout: float = 10.0) -> bool:
+        """Chờ luồng tìm làm hết hàng đợi (test / tắt máy chủ). True = đã hết việc."""
+        end = time.monotonic() + timeout
+        while self._jobs.unfinished_tasks and time.monotonic() < end:
+            time.sleep(0.01)
+        return not self._jobs.unfinished_tasks
+
+    def _enqueue(self, title: str, artist: str, priority: int) -> threading.Event | None:
+        key = cover_key(title, artist)
+        with self._lock:
+            ev, queued_prio = self._pending.get(key, (None, None))
+            if ev is not None and priority >= queued_prio:
+                return ev  # đã xếp hàng với độ ưu tiên bằng / cao hơn
+            ev = ev or threading.Event()
+            self._seq += 1
+            try:
+                # bài đang chờ tìm sẵn mà có người mở xem → xếp thêm 1 lần ở đầu hàng (lần sau thấy đã có thì bỏ qua)
+                self._jobs.put_nowait((priority, self._seq, key, title, artist, ev))
+            except queue.Full:
+                return ev if queued_prio is not None else None
+            self._pending[key] = (ev, priority)
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._run, daemon=True)
+                self._worker.start()
+        return ev
 
     def _throttle(self):
         delay = self._last_call + self.gap - time.monotonic()
@@ -331,7 +365,7 @@ class CoverStore:
     def _run(self):
         while True:
             try:
-                key, title, artist, ev = self._jobs.get(timeout=30)
+                _prio, _seq, key, title, artist, ev = self._jobs.get(timeout=30)
             except queue.Empty:
                 with self._lock:
                     if self._jobs.empty():
@@ -339,10 +373,13 @@ class CoverStore:
                         return
                 continue
             try:
-                self.lookup(key, title, artist)
+                if self.cached(title, artist) is None:  # việc trùng (đã xếp lại ở đầu hàng) → đã có kết quả
+                    self.lookup(key, title, artist)
             except Exception:  # không để 1 bài lỗi làm chết luồng tìm
                 pass
             finally:
                 with self._lock:
-                    self._pending.pop(key, None)
+                    if self._pending.get(key, (None,))[0] is ev:
+                        self._pending.pop(key, None)
                 ev.set()
+                self._jobs.task_done()

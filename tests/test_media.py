@@ -78,13 +78,20 @@ class CoverStoreTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.calls = []
+        self.stores = []
 
     def tearDown(self):
+        for s in self.stores:
+            s.idle(10)
         self.tmp.cleanup()
 
     def store(self, *searchers, fetcher=None):
-        return media.CoverStore(Path(self.tmp.name), searchers=searchers,
-                                fetcher=fetcher or (lambda url: JPEG), gap=0)
+        return self.track(media.CoverStore(Path(self.tmp.name), searchers=searchers,
+                                fetcher=fetcher or (lambda url: JPEG), gap=0))
+
+    def track(self, store):
+        self.stores.append(store)
+        return store
 
     def searcher(self, results, fail=False):
         def search(title, artist):
@@ -129,6 +136,37 @@ class CoverStoreTest(unittest.TestCase):
     def test_non_image_download_rejected(self):
         s = self.store(self.searcher([("Lạc Trôi", "", DEEZER_IMG)]), fetcher=lambda url: b"<html>")
         self.assertIsNone(s.get("Lạc Trôi", ""))
+
+    def test_prefetch_queues_only_unsearched(self):
+        s = self.store(self.searcher([("Lạc Trôi", "", DEEZER_IMG), ("Bắc Bling", "", DEEZER_IMG)]))
+        self.assertEqual(s.get("Lạc Trôi", ""), (JPEG, "image/jpeg"))
+        n = s.prefetch([("Lạc Trôi", ""), ("a", ""), ("Bắc Bling", None), ("bac bling (sky cover)", "")])
+        self.assertEqual(n, 1)  # đã có ảnh / tên quá ngắn / trùng khoá → bỏ
+        for _ in range(200):
+            if s.cached("Bắc Bling", ""):
+                break
+            time.sleep(0.01)
+        self.assertEqual(s.cached("Bắc Bling", ""), (JPEG, "image/jpeg"))
+        self.assertEqual(s.prefetch([("Bắc Bling", "")]), 0)
+
+    def test_viewer_jumps_ahead_of_prefetch_backlog(self):
+        gate = threading.Event()
+
+        def search(title, artist):
+            if title == "blocker":
+                gate.wait(5)
+            self.calls.append(title)
+            return [(title, "", DEEZER_IMG)]
+        s = self.store(search)
+        s.prefetch([("blocker", "")] + [(f"song number {i}", "") for i in range(20)])
+        time.sleep(0.05)  # luồng tìm đang kẹt ở "blocker"
+        waiter = threading.Thread(target=s.get, args=("song number 19", ""), kwargs={"wait": 5})
+        waiter.start()
+        time.sleep(0.05)
+        gate.set()
+        waiter.join(5)
+        self.assertEqual(self.calls[:2], ["blocker", "song number 19"])
+        self.assertTrue(s.cached("song number 19", ""))
 
     def test_slow_search_returns_none_then_image_later(self):
         gate = threading.Event()
@@ -178,6 +216,23 @@ class MediaHttpTest(unittest.TestCase):
                 return resp.status, resp.headers, resp.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.headers, exc.read()
+
+    def test_warm_up_and_upload_prefetch(self):
+        self.assertEqual(self.app.warm_up_covers(), 0)
+        queued = []
+        self.app.covers.prefetch = lambda items: queued.extend(items) or len(queued)
+        token = self.db.register("chu", "matkhau1")
+        self.app.community.store.upload(self.db.user_for_token(token)["id"], "Bài cũ", "", "", app_sheet(9))
+        self.app.warm_up_covers()
+        self.assertEqual([t for t, _ in queued], ["Bài cũ"])
+        queued.clear()
+        self.app.handle("/api/community/upload", {"token": token, "title": "Bài mới", "artist": "Ca sĩ",
+                                                  "description": "", "content": app_sheet(10)})
+        self.assertEqual(queued, [])  # App dựng không bật warm_covers (test) → không tìm sẵn
+        self.app.warm_covers = True
+        self.app.handle("/api/community/upload", {"token": token, "title": "Bài mới 2", "artist": "Ca sĩ",
+                                                  "description": "", "content": app_sheet(11)})
+        self.assertEqual(queued, [("Bài mới 2", "Ca sĩ")])
 
     def test_google_sign_in_saves_avatar(self):
         self.assertEqual(self.get("/api/avatar/khach1")[0], 404)

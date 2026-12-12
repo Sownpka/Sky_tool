@@ -259,8 +259,11 @@ class App:
                  releases_dir: Path = RELEASES_DIR, update_path: Path = UPDATE_PATH, omr_path: Path = OMR_PATH,
                  admins_path: Path = ADMINS_PATH, audit_path: Path = AUDIT_PATH,
                  google: google_auth.GoogleAuth | None = None, free_tools: bool = True,
-                 avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR):
+                 avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR, warm_covers: bool = False):
         self.db = db
+        # Tìm sẵn ảnh bìa (bài mới đăng / sửa tên, và cả thư viện lúc khởi động — warm_up_covers). Chỉ main() bật:
+        # test dựng App không gọi mạng ra ngoài
+        self.warm_covers = warm_covers
         self.avatars = media.AvatarStore(avatars_dir)
         self.covers = media.CoverStore(covers_dir)
         # Từ 2026-12-11 Convert + Sửa nốt miễn phí: mọi tài khoản đăng nhập trên máy hợp lệ đều "licensed" →
@@ -401,6 +404,24 @@ class App:
         self.avatars.save_async(user["id"], who.get("picture", ""))  # ảnh Google mới nhất làm avatar trên web
         return self._state(user["id"], user["username"], device_id, token)
 
+    COVER_ROUTES = ("/api/community/upload", "/api/community/edit", "/api/admin/upload")
+
+    def _cover_hint(self, out, route: str):
+        """Bài vừa đăng / sửa tên → tìm sẵn ảnh bìa ngay (không chờ, không đổi kết quả trả về)."""
+        if self.warm_covers and route in self.COVER_ROUTES and isinstance(out, dict) and \
+                isinstance(out.get("sheet"), dict) and out["sheet"].get("status", "public") == "public":
+            self.covers.prefetch([(out["sheet"].get("title"), out["sheet"].get("artist"))])
+        return out
+
+    def warm_up_covers(self) -> int:
+        """Lúc khởi động: xếp hàng tìm ảnh bìa cho mọi bài công khai chưa tìm. Trả về số bài đã xếp."""
+        if self.community is None:
+            return 0
+        with self.db._lock:
+            rows = self.db._conn.execute("SELECT title, artist FROM sheets WHERE status = 'public' "
+                                         "ORDER BY id DESC").fetchall()
+        return self.covers.prefetch((r["title"], r["artist"]) for r in rows)
+
     def avatar(self, username: str) -> tuple[bytes, str] | None:
         """GET /api/avatar/<tên> → ảnh đại diện (tài khoản bị khoá / chưa có ảnh → None)."""
         if not USERNAME_RE.match(username or "") or self.db is None:
@@ -429,7 +450,7 @@ class App:
         if route.startswith("/api/admin/"):
             if self.admin is None:
                 raise LicenseError("not_found", 404)
-            return self.admin.handle(route, body, ip)
+            return self._cover_hint(self.admin.handle(route, body, ip), route)
         if route.startswith("/api/market/"):
             if self.market is None:
                 raise LicenseError("not_found", 404)
@@ -437,7 +458,7 @@ class App:
         if route.startswith("/api/community/"):
             if self.community is None:
                 raise LicenseError("not_found", 404)
-            return self.community.post(route, body)
+            return self._cover_hint(self.community.post(route, body), route)
         device_id = body.get("device_id") or ""
         if route in ("/api/register", "/api/login"):
             raise LicenseError("google_only", 410)  # chỉ còn đăng nhập bằng Google
@@ -718,7 +739,9 @@ def main():
                     help="lấy IP thật từ X-Forwarded-For / CF-Connecting-IP (chỉ bật khi đứng sau proxy)")
     args = ap.parse_args()
 
-    app = App(LicenseDB(DB_PATH), load_signing_key())
+    app = App(LicenseDB(DB_PATH), load_signing_key(), warm_covers=True)
+    threading.Thread(target=lambda: print(f"Tìm sẵn ảnh bìa: {app.warm_up_covers()} bài", flush=True),
+                     daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app, RateLimiter(), args.trust_proxy))
     print(f"Máy chủ license chạy tại http://{args.host}:{args.port} (dữ liệu: {DATA_DIR})")
     try:
