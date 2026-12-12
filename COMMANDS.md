@@ -29,7 +29,7 @@ $env:SKY_LICENSE_SERVER = "http://127.0.0.1:8787"; python main.py   # app (chạ
 
 ## 2. Chuyển bản nhạc thành sheet (CLI)
 
-`convert`, `eop`, `score` dùng tự do, không cần tài khoản.
+Mọi lệnh CLI cần đã đăng nhập trong app (trang Tài khoản); `convert`, `eop`, `score` dùng được với mọi tài khoản.
 Mặc định sheet xuất ra `sheets/<tên bài>.json`, đổi bằng `-o`.
 
 ### MIDI (.mid)

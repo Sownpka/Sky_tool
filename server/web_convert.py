@@ -1,8 +1,8 @@
 """
 web_convert.py
 --------------
-Convert nhạc → sheet cho trang Convert trên web (#/convert), chạy trên máy chủ, chỉ creator đã xác minh dùng
-được (market.MarketStore.tools_unlocked — kiểm ở market.MarketApi trước khi gọi vào đây; không cần mua gói nữa).
+Convert nhạc → sheet cho trang Convert trên web (#/convert), chạy trên máy chủ, mọi tài khoản đã đăng nhập dùng
+được (market.MarketStore.tools_unlocked — kiểm ở market.MarketApi trước khi gọi vào đây).
 Giống trang Convert của app: file MIDI (.mid), MusicXML (.musicxml / .xml / .mxl), Everyone Piano (.eop); cùng tuỳ
 chọn (track / bè, nốt rơi vào phím Y, tốc độ, tempo gốc của bản nhạc, chỉ lấy giai điệu, nốt đệm ngoài tầm, rút
 ngắn khoảng ngân). Ảnh / PDF cần nhận dạng (OMR, vài phút CPU mỗi trang + thư viện nặng) → chỉ làm trong app.

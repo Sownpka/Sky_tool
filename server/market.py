@@ -337,8 +337,9 @@ class MarketStore:
                                     "AND activated_at IS NOT NULL LIMIT 1", (user_id,)).fetchone())
 
     def tools_unlocked(self, user_id: int) -> bool:
-        """Convert / Studio trên web: creator đã xác minh (từ 2026-12-11 không cần mua gói nữa)."""
-        return self.is_creator(user_id)
+        """Convert / Studio / kho sheet trên web: mọi tài khoản đã đăng nhập (từ 2026-12-12). Bán sheet và nhận
+        thưởng xin sheet vẫn chỉ creator đã xác minh (check_price, buy_sheet, submit_bounty)."""
+        return True
 
     # ------------------------------------------------------------ giá sheet
 
@@ -812,8 +813,8 @@ class MarketStore:
 
 
 class Vault:
-    """Kho sheet riêng của creator (bản nháp convert / sửa nốt, sheet chưa muốn đăng). Chỉ chủ kho đọc / ghi được.
-    Lưu: creator đã duyệt. Xem / tải / xoá: mọi tài khoản đã từng nộp hồ sơ (bị thu hồi vẫn lấy lại được bài của mình)."""
+    """Kho sheet riêng (bản nháp convert / sửa nốt, sheet chưa muốn đăng) — mọi tài khoản đã đăng nhập dùng được
+    (từ 2026-12-12, trước đó chỉ creator). Chỉ chủ kho đọc / ghi được."""
 
     def __init__(self, store: MarketStore):
         self.s = store
@@ -823,9 +824,9 @@ class Vault:
         return self.s.db._conn
 
     def _check(self, user_id: int, write: bool):
-        row = self.s.creator_row(user_id)
-        if not row or (write and row["status"] != "approved"):
-            raise LicenseError("not_creator", 403)
+        """Mọi tài khoản đã đăng nhập (MarketApi đã kiểm token) — giữ chỗ nếu sau này cần khoá lại."""
+        if not self.s.tools_unlocked(user_id):
+            raise LicenseError("tools_locked", 403)
 
     @staticmethod
     def clean_events(events) -> list:
@@ -995,7 +996,7 @@ class MarketApi:
         if name == "vault-delete":
             self.vault.delete(uid, body.get("id"))
             return {}
-        if name == "convert":   # Convert MIDI trên máy chủ (web_convert.py): chỉ creator đã duyệt + có gói
+        if name == "convert":   # Convert MIDI trên máy chủ (web_convert.py): mọi tài khoản đã đăng nhập
             if not s.tools_unlocked(uid):
                 raise LicenseError("tools_locked", 403)
             import web_convert

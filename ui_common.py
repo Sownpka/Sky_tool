@@ -216,6 +216,7 @@ ICONS = {
     "community": ("E716", "E716"),
     "heart": ("EB51", "EB51"),
     "heart_fill": ("EB52", "EB52"),
+    "donate": ("EB51", "EB51"),
     "playlist": ("E8FD", "E8FD"),
     "upload": ("E898", "E898"),
     "download": ("E896", "E896"),

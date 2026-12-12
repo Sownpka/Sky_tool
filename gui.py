@@ -10,8 +10,9 @@ Năm trang:
   - Convert MIDI / bản nhạc (MusicXML, ảnh, PDF qua OMR — score_importer.py) / Everyone Piano .eop
     (eop_importer.py) → sheet
   - Import sheet Sky (.json / .txt ký hiệu A1..C5)
-  - Tài khoản (account_page.py): đăng nhập Google — dùng cho Cộng đồng / Sheet trả phí
-    (license_client.py, máy chủ trong server/). Mọi tính năng của app đều miễn phí, không cần đăng nhập
+  - Tài khoản (account_page.py): đăng nhập Google (license_client.py, máy chủ trong server/). Chưa đăng nhập
+    thì chỉ mở được trang Tài khoản (_login_required). Đã đăng nhập thì mọi tính năng mở (kể cả Convert, Sửa nốt);
+    riêng bán sheet (đặt giá) chỉ creator đã xác minh, làm trên web (license_client.can_sell)
 
 Tự cập nhật (updater.py + update_dialog.py): kiểm tra lúc mở app và vài giờ/lần → có bản mới thì hiện
 hộp thoại + nút "Có bản mới" ở thanh bên.
@@ -35,6 +36,7 @@ import customtkinter as ctk
 import account_page
 import app_config
 import community_page
+import donate_page
 import market_page
 import editor_page
 import eop_importer
@@ -79,6 +81,7 @@ MUSIC_FILE_PATTERN = "*.mid *.midi *.eop *.musicxml *.mxl *.xml *.pdf *.png *.jp
 COUNTDOWN_CHOICES = ["0s", "3s", "5s", "10s"]
 NEXT_SONG_GAP_MS = 1500  # «phát tiếp bài kế»: nghỉ giữa 2 bài
 RESIZE_SETTLE_MS = 110  # kéo dãn cửa sổ: dừng tay chừng này thì mới dàn lại giao diện
+OPEN_PAGES = ("account", "donate")  # mở được khi chưa đăng nhập (_login_required)
 SPEED_MIN, SPEED_MAX, SPEED_STEP = 0.5, 1.5, 0.05  # thanh trượt tốc độ + phím tắt chậm/nhanh hơn
 ROOT_CHOICES = [midi_converter.midi_to_note_name(n) for n in range(48, 72)]  # C3..B4
 
@@ -178,6 +181,7 @@ class SkyAutoPlayerApp(ctk.CTk):
         # --- Tài khoản (Cộng đồng / Sheet trả phí) ---
         self._license = license_client.get_client()
         self._license_refreshing = False
+        self._gate_shown = False  # đang chặn ở trang Tài khoản vì chưa đăng nhập → đăng nhập xong về Thư viện
 
         # --- Tự cập nhật ---
         self._updater = updater.Updater()
@@ -207,6 +211,7 @@ class SkyAutoPlayerApp(ctk.CTk):
             self._intro.play(on_reveal=lambda: self.attributes("-alpha", 1.0))
         else:
             self.deiconify()
+        self._start_loops()
 
     def _prepare_for_intro(self):
         """Làm hết việc nặng của lần hiện cửa sổ đầu tiên trong lúc intro còn đứng ở khung đầu, để lúc phát không khựng:
@@ -221,6 +226,9 @@ class SkyAutoPlayerApp(ctk.CTk):
         self.attributes("-alpha", 0.0)
         self.deiconify()
         self.update()
+
+    def _start_loops(self):
+        """Phím tắt + vòng lặp định kỳ — chạy cả khi có lẫn không có intro."""
         self.bind_all("<Control-f>", self._focus_search, add="+")
         self.bind_all("<Control-F>", self._focus_search, add="+")
         self.after(POLL_MS, self._poll)
@@ -405,6 +413,7 @@ class SkyAutoPlayerApp(ctk.CTk):
             "convert": self._build_convert_page(self._pages_host),
             "import": self._build_import_page(self._pages_host),
             "account": account_scroll,
+            "donate": donate_page.DonatePage(self._pages_host, self),
         }
         self._show_page(self._page)
 
@@ -447,7 +456,7 @@ class SkyAutoPlayerApp(ctk.CTk):
         bar.grid_columnconfigure(0, weight=1)
 
         brand = ctk.CTkFrame(bar, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="ew", padx=20, pady=(24, 26))
+        brand.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 18))
         logo = self._load_logo()
         if logo is not None:
             ctk.CTkLabel(brand, text="", image=logo).grid(row=0, column=0, rowspan=2, padx=(0, 12))
@@ -464,14 +473,15 @@ class SkyAutoPlayerApp(ctk.CTk):
 
         self._nav_items: dict[str, dict] = {}
         self._nav_specs = [(page, t("nav_" + page)) for page in
-                           ("library", "community", "market", "practice", "editor", "convert", "import", "account")]
+                           ("library", "community", "market", "practice", "editor", "convert", "import", "account",
+                            "donate")]
         for i, (page, label) in enumerate(self._nav_specs):
             item = ctk.CTkFrame(bar, fg_color="transparent")
-            item.grid(row=2 + i, column=0, sticky="ew", padx=12, pady=2)
+            item.grid(row=2 + i, column=0, sticky="ew", padx=12, pady=1)  # 9 mục vừa cửa sổ nhỏ nhất 960×690
             item.grid_columnconfigure(0, weight=1)
             btn = ctk.CTkButton(
                 item, text=label, image=icon(page, 18, C["muted"]), compound="left", anchor="w",
-                height=42, corner_radius=10, border_spacing=12, font=font(14), fg_color="transparent",
+                height=38, corner_radius=10, border_spacing=10, font=font(14), fg_color="transparent",
                 text_color=C["text"], hover_color=C["card2"], cursor="hand2",
                 command=lambda p=page: self._show_page(p),
             )
@@ -479,7 +489,8 @@ class SkyAutoPlayerApp(ctk.CTk):
             # Vạch nhấn bên trái mục đang mở
             mark = ctk.CTkFrame(item, width=4, height=20, corner_radius=2, fg_color=C["accent"],
                                 bg_color=C["accent_soft"])
-            self._nav_items[page] = {"btn": btn, "mark": mark}
+            self._nav_items[page] = {"item": item, "btn": btn, "mark": mark}
+        self._refresh_nav()
 
         bar.grid_rowconfigure(20, weight=1)
         self._update_badge_host = ctk.CTkFrame(bar, fg_color="transparent", height=0)
@@ -553,13 +564,21 @@ class SkyAutoPlayerApp(ctk.CTk):
         except OSError:
             return None
 
+    def _login_required(self) -> bool:
+        """Chưa đăng nhập → chỉ được ở trang Tài khoản / Ủng hộ (bản không cấu hình máy chủ thì không khoá)."""
+        return self._license.configured and not self._license.logged_in
+
     def _show_page(self, page: str):
+        if self._login_required():
+            if page not in OPEN_PAGES:
+                page = "account"
+            self._gate_shown = True
         shown = getattr(self, "_page_shown", None)
         if shown != page and shown in ("practice", "editor", "community", "market"):
             self._pages[shown].on_hide()  # rời trang tập chơi / sửa nốt / cộng đồng → dừng phiên tập, nghe thử
         self._page = page
         self._page_shown = page
-        if page in ("practice", "editor", "community", "market"):
+        if page in ("practice", "editor", "community", "market", "donate"):
             self._pages[page].on_show()
         for name, frame in self._pages.items():
             if name == page:
@@ -581,6 +600,17 @@ class SkyAutoPlayerApp(ctk.CTk):
             else:
                 entry["mark"].place_forget()
 
+    def _refresh_nav(self):
+        """Chưa đăng nhập: thanh bên chỉ còn mục Tài khoản."""
+        gated = self._login_required()
+        for page, entry in getattr(self, "_nav_items", {}).items():
+            if not entry["item"].winfo_exists():
+                continue
+            if gated and page not in OPEN_PAGES:
+                entry["item"].grid_remove()
+            else:
+                entry["item"].grid()
+
     # ------------------------------------------------------ tài khoản / license
 
     def _license_tick(self):
@@ -601,7 +631,18 @@ class SkyAutoPlayerApp(ctk.CTk):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_license_changed(self):
-        """Gọi sau mỗi lần trạng thái tài khoản có thể đã đổi: dựng lại trang Tài khoản nếu đang mở."""
+        """Gọi sau mỗi lần trạng thái tài khoản có thể đã đổi: khoá / mở app theo đăng nhập, dựng lại trang Tài khoản
+        nếu đang mở (dòng trạng thái creator)."""
+        self._refresh_nav()
+        if self._login_required():
+            if self._playing:
+                player.stop()  # đăng xuất / phiên hết hạn giữa chừng → thôi bấm phím vào game
+            self._gate_shown = True
+            if self._page not in OPEN_PAGES:
+                self._show_page("account")
+        elif self._gate_shown:
+            self._gate_shown = False
+            self._show_page("library")  # vừa đăng nhập xong → vào app
         if self._page == "account" and not self._account._busy:
             self._account.render()
 

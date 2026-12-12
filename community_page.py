@@ -667,7 +667,9 @@ class UploadDialog(_Dialog):
         self._q: queue.Queue = queue.Queue()
         ctk.CTkLabel(self, text=t("com_upload_title"), font=font(17, "bold"), text_color=C["text"], anchor="w").grid(
             row=0, column=0, sticky="ew", padx=22, pady=(20, 2))
-        ctk.CTkLabel(self, text=t("com_upload_file", name=path.name, user=app._license.username), font=font(12),
+        note = t("com_upload_file", name=path.name, user=app._license.username) + "\n" + (
+            t("com_upload_sell_creator") if app._license.can_sell else t("com_upload_sell_no"))
+        ctk.CTkLabel(self, text=note, font=font(12),
                      text_color=C["muted"], anchor="w", justify="left", wraplength=self._dlg_w - 44).grid(
             row=1, column=0, sticky="ew", padx=22)
         self.label(2, t("com_field_title"))

@@ -181,6 +181,14 @@ class CommunityClient:
         os.replace(tmp, dest)
         return dest
 
+    def donate_info(self) -> dict:
+        """Trang Ủng hộ: {bank, account_number, account_name, content, qr, message, links} (GET /api/donate)."""
+        resp = self._request("/api/donate")
+        info = resp.get("donate") if isinstance(resp, dict) else None
+        if not isinstance(info, dict):
+            raise CommunityError("donate_unavailable")
+        return info
+
     def mine(self) -> dict:
         return self._request("/api/community/mine", {"token": self._need_login()})
 

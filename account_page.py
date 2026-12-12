@@ -2,8 +2,8 @@
 account_page.py
 ---------------
 Trang "Tài khoản": đăng nhập bằng Google (lần đầu: tạo tài khoản mới / gắn tài khoản cũ), đăng xuất.
-Tài khoản chỉ cần cho Cộng đồng (đăng, thích, báo cáo) và Sheet trả phí — Convert, Sửa nốt... miễn phí, không
-cần đăng nhập. fmt_vnd / qr_image dùng chung với market_page (mua sheet trả phí).
+Phải đăng nhập mới dùng được app (gui._login_required: chưa đăng nhập thì chỉ còn trang này). Thẻ đã đăng nhập có
+dòng trạng thái creator: chỉ creator đã xác minh mới bán được sheet (đặt giá trên web). fmt_vnd / qr_image dùng chung với market_page (mua sheet trả phí).
 
 Gọi máy chủ trong luồng phụ (license_client), kết quả đưa về luồng giao diện qua hàng đợi riêng.
 """
@@ -146,11 +146,14 @@ class AccountPage(ctk.CTkFrame):
         if self._google_link is not None:
             self._render_new_or_link()
             return
-        ctk.CTkLabel(self._card, text=t("account_google_hint"), font=font(13), text_color=C["text"],
+        ctk.CTkLabel(self._card, text=t("account_gate_title"), font=font(15, "bold"), text_color=C["text"],
                      wraplength=560, justify="left").grid(row=0, column=0, columnspan=2, sticky="w",
-                                                          padx=24, pady=(22, 4))
+                                                          padx=24, pady=(22, 0))
+        ctk.CTkLabel(self._card, text=t("account_google_hint"), font=font(13), text_color=C["muted"],
+                     wraplength=560, justify="left").grid(row=1, column=0, columnspan=2, sticky="w",
+                                                          padx=24, pady=(6, 4))
         line = ctk.CTkFrame(self._card, fg_color="transparent")
-        line.grid(row=1, column=0, columnspan=2, sticky="w", padx=24, pady=(14, 0))
+        line.grid(row=2, column=0, columnspan=2, sticky="w", padx=24, pady=(14, 0))
         waiting = self._busy and self._google_cancel is not None
         btn = self.app._primary_button(line, t("account_working") if self._busy else t("account_google_btn"),
                                        self._google_start, "account", width=240)
@@ -161,10 +164,10 @@ class AccountPage(ctk.CTkFrame):
             self.app._ghost_button(line, t("account_cancel"), self._google_stop, width=90).pack(side="left",
                                                                                                 padx=(10, 0))
             ctk.CTkLabel(self._card, text=t("account_google_waiting"), font=font(12), text_color=C["muted"]).grid(
-                row=2, column=0, columnspan=2, sticky="w", padx=24, pady=(10, 0))
-        self._message_label(3)
-        self._privacy_row(4, note=self._shared_note())
-        self._contact_label(5)
+                row=3, column=0, columnspan=2, sticky="w", padx=24, pady=(10, 0))
+        self._message_label(4)
+        self._privacy_row(5, note=self._shared_note())
+        self._contact_label(6)
 
     def _render_new_or_link(self):
         """Google chưa gắn tài khoản nào: tạo tài khoản mới (chọn tên) hoặc gắn tài khoản cũ (tên + mật khẩu cũ)."""
@@ -231,8 +234,20 @@ class AccountPage(ctk.CTkFrame):
         ctk.CTkLabel(top, text="" if avatar else self.client.username[:1].upper(), image=avatar, width=52,
                      height=52, corner_radius=14, fg_color=C["accent_soft"], font=font(20, "bold"),
                      text_color=C["accent"]).grid(row=0, column=0, sticky="w", padx=(0, 14))
-        ctk.CTkLabel(top, text=t("account_signed_in", name=self.client.username), font=font(15, "bold"),
-                     text_color=C["text"], height=24).grid(row=0, column=1, sticky="w")
+        names = ctk.CTkFrame(top, fg_color="transparent")
+        names.grid(row=0, column=1, sticky="w")
+        ctk.CTkLabel(names, text=t("account_signed_in", name=self.client.username), font=font(15, "bold"),
+                     text_color=C["text"], height=24).pack(anchor="w")
+        creator = self.client.can_sell
+        line = ctk.CTkFrame(names, fg_color="transparent")
+        line.pack(anchor="w")
+        ctk.CTkLabel(line, text=t("account_creator_yes") if creator else t("account_creator_no"), font=font(12),
+                     text_color=C["success"] if creator else C["muted"], height=18).pack(side="left")
+        web = (app_config.WEB_URL or self.client.server_url).rstrip("/")
+        link = ctk.CTkLabel(line, text=t("account_creator_manage") if creator else t("account_creator_apply"),
+                            font=font(12, "bold"), text_color=C["accent"], height=18, cursor="hand2")
+        link.pack(side="left", padx=(8, 0))
+        link.bind("<Button-1>", lambda _e: self.app.open_url(web + "/#/creator"))
         out = self.app._ghost_button(top, t("account_logout"), self._logout, "logout", width=110)
         out.grid(row=0, column=2)
         if self._busy:

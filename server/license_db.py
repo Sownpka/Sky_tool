@@ -34,6 +34,8 @@ import threading
 import time
 from pathlib import Path
 
+import payments  # nhận diện tiền ủng hộ trong nội dung CK (chỉ thư viện chuẩn)
+
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{3,32}$")
 MAX_NOTE = 200
 MIN_PASSWORD = 6
@@ -668,6 +670,7 @@ class LicenseDB:
           unmatched — không thấy mã đơn trong nội dung CK
           underpaid — thiếu tiền (so với `price`)
           already   — tài khoản đã mở khoá từ trước (trả 2 lần) → chủ app hoàn tiền / bỏ qua
+          donation  — không có mã đơn, nội dung là tiền ủng hộ (payments.DONATE_CONTENT) → không cần xử lý
         """
         now = int(time.time())
         with self._tx() as c:
@@ -681,7 +684,7 @@ class LicenseDB:
                 if order:
                     break
             if order is None:
-                result = "unmatched"
+                result = "donation" if payments.is_donation(content) else "unmatched"
             elif order["status"] != "pending" or self._has_device_license(c, order["user_id"]):
                 result = "already"
             elif amount < price:
@@ -708,7 +711,7 @@ class LicenseDB:
                "t.resolved_at, t.note, u.username, o.code AS order_code FROM pay_transactions t "
                "LEFT JOIN users u ON u.id = t.user_id LEFT JOIN pay_orders o ON o.id = t.order_id")
         if unresolved_only:
-            sql += " WHERE t.result != 'paid' AND t.resolved_at IS NULL"
+            sql += " WHERE t.result NOT IN ('paid', 'donation') AND t.resolved_at IS NULL"
         return self._conn.execute(sql + " ORDER BY t.id DESC LIMIT ?", (int(limit),)).fetchall()
 
     def assign_payment(self, tx_row_id: int, username: str, note: str = "") -> str:

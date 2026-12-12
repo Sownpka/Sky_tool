@@ -3,9 +3,12 @@ license_client.py
 -----------------
 Phía app của hệ thống tài khoản (máy chủ: server/license_server.py).
 
-App KHÔNG khoá tính năng nào nữa (từ 2026-12: Convert và Sửa nốt miễn phí, mã nguồn công khai). Tài khoản chỉ
-dùng cho Cộng đồng / Sheet trả phí. Phần phiếu mở khoá, code, nâng cấp bên dưới còn giữ cho máy chủ + test
-(tài khoản cũ đã mua vẫn còn dữ liệu), giao diện app không dùng tới.
+Từ 2026-12-12: phải đăng nhập mới vào được app (gui khoá mọi trang trừ Tài khoản khi logged_in = False). Đăng nhập
+rồi thì mọi tính năng mở (Convert, Sửa nốt). Chỉ creator đã xác minh mới bán được sheet (đặt giá — làm trên web,
+máy chủ kiểm ở market.check_price); app hiện trạng thái đó (can_sell). Cờ creator lấy từ POST /api/market/me
+(creator.status == "approved") lúc đăng nhập + mỗi lần refresh(), lưu trong license.json để dùng offline.
+Phần phiếu mở khoá, code, nâng cấp bên dưới còn giữ cho máy chủ + test (tài khoản cũ đã mua vẫn còn dữ liệu),
+giao diện app không dùng tới.
 
 Máy chủ trả về một "phiếu" (lease) ký Ed25519: {tài khoản, mã thiết bị, hết hạn}. App kiểm chữ ký bằng
 public key nhúng sẵn (app_config.LICENSE_PUBLIC_KEY) nên:
@@ -33,6 +36,7 @@ import hashlib
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -118,6 +122,8 @@ class LicenseClient:
         self.payment: dict | None = None
         # Tài khoản đã mua / kích hoạt trên máy khác → không mời trả tiền nữa, chỉ "Xin cấp lại cho máy này"
         self.purchased = False
+        # Creator đã xác minh → được bán sheet. Nhớ giá trị lần hỏi máy chủ gần nhất.
+        self.creator = False
         self._load()
 
     # ------------------------------------------------------------- trạng thái
@@ -129,6 +135,11 @@ class LicenseClient:
     @property
     def logged_in(self) -> bool:
         return bool(self._token)
+
+    @property
+    def can_sell(self) -> bool:
+        """Bán sheet (đặt giá) chỉ dành cho creator đã xác minh (đang đăng nhập)."""
+        return bool(self._token) and self.creator
 
     @property
     def token(self) -> str:
@@ -201,11 +212,12 @@ class LicenseClient:
             self.upgrade = data.get("upgrade") if isinstance(data.get("upgrade"), dict) else None
             self.payment = data.get("payment") if isinstance(data.get("payment"), dict) else None
             self.purchased = bool(data.get("purchased"))
+            self.creator = bool(data.get("creator")) and bool(self._token)
 
     def _save(self):
         data = {"server": self.server_url, "username": self.username, "token": self._token,
                 "lease": self._lease, "request": self.request, "upgrade": self.upgrade, "payment": self.payment,
-                "purchased": self.purchased}
+                "purchased": self.purchased, "creator": self.creator}
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.store_path.with_suffix(".tmp")
@@ -237,6 +249,7 @@ class LicenseClient:
             self.upgrade = None
             self.payment = None
             self.purchased = False
+            self.creator = False
             if not keep_username:
                 self.username = ""
             self._save()
@@ -334,6 +347,7 @@ class LicenseClient:
             return {"link": str(resp.get("link") or ""), "email": str(resp.get("email") or ""),
                     "suggested": str(resp.get("suggested") or "")}
         self._apply(resp, token=resp.get("token", ""))
+        self._check_creator_quiet()
         return None
 
     def google_register(self, link: str, username: str) -> None:
@@ -341,12 +355,14 @@ class LicenseClient:
         resp = self._post("/api/auth/google-register", {"link": link, "username": username,
                                                         "device_id": self.device_id})
         self._apply(resp, token=resp.get("token", ""))
+        self._check_creator_quiet()
 
     def google_link(self, link: str, username: str, password: str) -> None:
         """Gắn Google vào tài khoản cũ (tên + mật khẩu cũ, chỉ cần một lần)."""
         resp = self._post("/api/auth/google-link", {"link": link, "username": username, "password": password,
                                                     "device_id": self.device_id})
         self._apply(resp, token=resp.get("token", ""))
+        self._check_creator_quiet()
 
     def activate(self, code: str) -> None:
         if not self._token:
@@ -385,6 +401,33 @@ class LicenseClient:
                 self._clear()
             raise
         self._apply(resp)
+        self._check_creator_quiet()  # phiên hết hạn thì check_creator đã đăng xuất; mất mạng → giữ cờ cũ
+
+    def check_creator(self) -> bool:
+        """Hỏi máy chủ tài khoản có phải creator đã xác minh không (POST /api/market/me → creator.status).
+        Phiên hết hạn → đăng xuất và báo lỗi; mất mạng / máy chủ chưa có chợ sheet → giữ giá trị cũ, báo lỗi."""
+        token = self._token
+        if not token:
+            return False
+        try:
+            resp = self._post("/api/market/me", {"token": token})
+        except LicenseError as exc:
+            if exc.code in ("not_logged_in", "account_disabled"):
+                self._clear()
+            raise
+        with self._lock:
+            if self._token == token:  # không ghi đè nếu vừa đăng xuất / đổi tài khoản trong lúc chờ
+                creator = resp.get("creator")
+                self.creator = isinstance(creator, dict) and creator.get("status") == "approved"
+                self._save()
+        return self.creator
+
+    def _check_creator_quiet(self) -> None:
+        """Sau khi đăng nhập: lấy cờ creator, lỗi thì bỏ qua (lần refresh sau hỏi lại)."""
+        try:
+            self.check_creator()
+        except LicenseError:
+            pass
 
     def logout(self) -> None:
         token = self._token
@@ -439,3 +482,16 @@ def get_client() -> LicenseClient:
     if _client is None:
         _client = LicenseClient()
     return _client
+
+
+def require_login_cli() -> None:
+    """Lệnh CLI: phải đăng nhập (trong app) trước. Hỏi lại máy chủ nếu được, mất mạng thì dùng phiên đã lưu."""
+    client = get_client()
+    if not client.configured:
+        return  # bản tự build không có máy chủ tài khoản → không khoá
+    try:
+        client.refresh()
+    except LicenseError:
+        pass
+    if not client.logged_in:
+        sys.exit("Cần đăng nhập: mở app Sky Auto Player → trang Tài khoản → Đăng nhập bằng Google.")

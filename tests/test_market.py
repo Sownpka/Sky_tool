@@ -363,7 +363,7 @@ class MarketTest(unittest.TestCase):
     # ---------------------------------------------------------------- gói Convert + Sửa nốt: đã ngừng bán
 
     def test_package_discontinued_tools_free(self):
-        self.assertFalse(self.m("me", "buyer")["tools"])  # công cụ web: chỉ creator đã xác minh
+        self.assertTrue(self.m("me", "buyer")["tools"])  # công cụ web: mọi tài khoản đã đăng nhập
         self.make_creator()
         me = self.m("me", "creator")
         self.assertTrue(me["tools"])  # không cần mua gói
@@ -401,13 +401,22 @@ class MarketTest(unittest.TestCase):
     def unlock_tools(self, user="creator"):
         self.make_creator(user)
 
-    def test_convert_requires_creator(self):
+    def test_convert_open_to_all_accounts(self):
         b64, _ = self.midi_b64()
-        with self.assertRaises(LicenseError) as cm:
-            self.m("convert", "buyer", midi=b64)
-        self.assertEqual(cm.exception.code, "tools_locked")
-        self.make_creator()  # creator đã xác minh: dùng được, không cần mua gói
+        self.assertTrue(self.m("convert", "buyer", midi=b64)["events"])  # tài khoản thường: dùng được
+        self.make_creator()
         self.assertTrue(self.m("convert", "creator", midi=b64)["events"])
+        with self.assertRaises(LicenseError) as cm:   # vẫn phải đăng nhập
+            self.app.handle("/api/market/convert", {"token": "", "midi": b64}, IP)
+        self.assertEqual(cm.exception.code, "not_logged_in")
+
+    def test_only_creators_sell(self):
+        """Tài khoản thường dùng được công cụ nhưng không đặt giá / nhận thưởng; creator bị thu hồi thì thôi bán."""
+        with self.assertRaises(LicenseError) as cm:
+            self.call("/api/community/upload", "buyer", title="Bán thử", content=sheet_json(offset=3), price=20000)
+        self.assertEqual(cm.exception.code, "not_creator")
+        free = self.call("/api/community/upload", "buyer", title="Tặng", content=sheet_json(offset=4))["sheet"]
+        self.assertFalse(free["price"])
 
     def test_convert_matches_app_converter(self):
         import midi_converter as mc
@@ -480,9 +489,10 @@ class MarketTest(unittest.TestCase):
         events = [{"time": i * 0.3, "duration": 0.1, "key": KEYS[i % 15]} for i in range(20)]
         events[3].update(flag="snapped", orig="C#4")
         events.append({"time": "x", "key": "q"})   # nốt hỏng → bỏ
-        with self.assertRaises(LicenseError) as cm:
-            self.m("vault-save", "buyer", title="A", events=events)
-        self.assertEqual(cm.exception.code, "not_creator")
+        # tài khoản thường cũng có kho riêng (từ 2026-12-12)
+        mine = self.m("vault-save", "buyer", title="A", events=events)["sheet"]
+        self.assertEqual(self.m("vault-list", "buyer")["total"], 1)
+        self.m("vault-delete", "buyer", id=mine["id"])
         self.make_creator()
         saved = self.m("vault-save", "creator", title="Bản nháp", artist="X", source="convert", events=events)["sheet"]
         self.assertEqual((saved["notes"], saved["flagged"], saved["source"]), (20, 1, "convert"))
@@ -499,11 +509,11 @@ class MarketTest(unittest.TestCase):
                 self.m(name, "other", id=saved["id"], **body)
             self.assertEqual(cm.exception.code, "not_found")
         self.assertEqual(self.m("vault-list", "other")["items"], [])
-        # bị thu hồi: vẫn xem / xoá được, không lưu thêm
+        # bị thu hồi creator: kho vẫn dùng như tài khoản thường (chỉ mất quyền bán)
         self.store.decide_creator("creator", "revoked")
-        with self.assertRaises(LicenseError):
-            self.m("vault-save", "creator", title="Mới", events=events)
+        extra = self.m("vault-save", "creator", title="Mới", events=events)["sheet"]
         self.m("vault-delete", "creator", id=saved["id"])
+        self.m("vault-delete", "creator", id=extra["id"])
         self.assertEqual(self.m("vault-list", "creator")["total"], 0)
 
     def test_vault_rejects_bad_sheets(self):

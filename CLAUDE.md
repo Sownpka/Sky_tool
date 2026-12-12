@@ -152,8 +152,14 @@ market_page.py      → trang «Sheet trả phí»: MarketPage = lớp con Commu
                        nghe đủ (full_detail), tải về; đơn held → «Sheet ổn» (confirm) / khiếu nại trên web #/orders.
                        Hook lớp con của CommunityPage: _build_tools, _list_extra/_apply_list_extra, _render_extra (khung
                        self._extra), _detail_job, _download_job. Test: tests/test_market_client.py
-license_client.py   → tài khoản phía app (KHÔNG còn khoá tính năng nào — từ 2026-12-11 Convert/Sửa nốt miễn phí,
-                       trang Tài khoản chỉ còn đăng nhập Google cho Cộng đồng / Sheet trả phí). Máy chủ trả phiếu
+license_client.py   → tài khoản phía app. Từ 2026-12-12: PHẢI đăng nhập mới vào app (gui._login_required: thanh bên chỉ
+                       còn Tài khoản, mọi trang chuyển về đó; đăng xuất / phiên hết hạn → dừng phát, về lại). Đăng nhập
+                       rồi thì mọi tính năng mở, kể cả Convert / Sửa nốt. Bán sheet (đặt giá) chỉ creator đã xác minh —
+                       máy chủ kiểm (market.check_price / buy_sheet / submit_bounty), app chỉ hiện trạng thái: can_sell =
+                       đăng nhập + creator.status "approved" từ POST /api/market/me (hỏi lúc đăng nhập + mỗi refresh(),
+                       lưu license.json) → dòng trạng thái ở trang Tài khoản + ghi chú trong UploadDialog.
+                       CLI: license_client.require_login_cli (mọi lệnh cần đăng nhập).
+                       Mã nguồn công khai → khoá phía app chỉ là chặn giao diện, không phải bảo mật. Máy chủ trả phiếu
                        (lease) ký Ed25519 {tài khoản, mã thiết bị, exp}; app kiểm bằng LICENSE_PUBLIC_KEY trong
                        app_config → dùng offline tới khi phiếu hết hạn (3 ngày). Mã thiết bị = SHA-256 MachineGuid.
                        Phiên lưu %APPDATA%/SkyAutoPlayer/license.json. Biến môi trường SKY_LICENSE_SERVER/_PUBKEY/_STORE
@@ -179,7 +185,13 @@ PRIVACY.md          → Chính sách quyền riêng tư (vi + en giữa <!-- LAN
                        đồng ý khi đăng ký + ghi chú cạnh nút gửi ảnh chuyển khoản). ĐỔI DỮ LIỆU APP/MÁY CHỦ THU HOẶC
                        THỜI GIAN GIỮ → SỬA CẢ 2 BẢN. Liên hệ: hxnos.dev@gmail.com (cả PRIVACY.md lẫn CONTACT trong sky_web/site/docs.js) — đổi thì sửa cả 2 trước khi phát
                        hành. Test: tests/test_privacy.py (2 bản cùng số mục, nhắc đủ dữ liệu máy chủ lưu)
-account_page.py     → trang Tài khoản (đăng nhập Google / tạo / gắn tài khoản cũ, đăng xuất); kiểm tra lại máy chủ
+donate_page.py      → trang «Ủng hộ» (app; web: #/donate trong sky_web/site/market.js): GET /api/donate →
+                       payments.donate_info (tài khoản nhận tiền trong server/data/payment.json + QR VietQR TĨNH không kèm
+                       số tiền, nội dung "UNGHO SKY"; tuỳ chọn donate_message, donate_links [{name, url https}]). Webhook
+                       SePay thấy nội dung đó → pay_transactions.result = "donation" (không vào danh sách cần xử lý).
+                       Mở được khi chưa đăng nhập (gui.OPEN_PAGES). Thanh bên 9 mục: đừng tăng cỡ mục (vừa 960×690)
+account_page.py     → trang Tài khoản (đăng nhập Google / tạo / gắn tài khoản cũ, đăng xuất, dòng trạng thái creator);
+                       cũng là màn chặn khi chưa đăng nhập; kiểm tra lại máy chủ
                        30 phút/lần. Giao diện nâng cấp / code / xin cấp lại đã gỡ (code client + máy chủ còn giữ).
                        Lưu ý: CTkEntry 5.2.2 không gỡ trace StringVar khi huỷ → render() tự gỡ trước khi dựng lại
 server/             → máy chủ license chạy trên home server của chủ app (KHÔNG đóng gói vào exe):
@@ -319,3 +331,5 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-10 | Ghi «Phát triển bởi Fernxel» + logo (assets/fernxel-dark.png, fernxel-light.png, bản gốc docs/; web site/fernxel-*.png ở chân trang), nhà phát hành exe/cài đặt = Fernxel Studio, chính sách + điều khoản: «Fernxel Studio phát triển và vận hành» | gui/app_config/i18n/build.bat/installer/PRIVACY/sky_web | Chủ app đưa studio Fernxel làm đơn vị phát triển, vận hành |
 | 2026-12-11 | Bỏ bán gói mở khoá Convert + Sửa nốt: mọi tính năng miễn phí, gỡ ổ khoá / trang nâng cấp / kiểm tra ở CLI; chuẩn bị công khai mã nguồn | gui/account_page/license_client/main/i18n/README | Đăng mã nguồn công khai trên GitHub để người dùng tự kiểm tra, đỡ bị cảnh báo |
 | 2026-12-12 | Ảnh bìa bài hát trong Thư viện + Cộng đồng (máy chủ tự tìm trên Deezer / iTunes, API /api/cover-find theo tên bài), intro lúc mở app giống intro web | cover_cache/song_list/intro/gui/server media+license_server/installer/PRIVACY | Ô chữ cái đơn điệu; web đã có ảnh bìa + intro, app cần giống |
+| 2026-12-12 | Bắt buộc đăng nhập mới vào app (cả CLI); Convert / Sửa nốt mở cho mọi tài khoản cả app lẫn web (Convert / Studio / Kho sheet web: market.tools_unlocked = True); chỉ creator đã xác minh bán được sheet — app hiện trạng thái creator; sửa lỗi tắt intro thì _poll / kiểm tra tài khoản / cập nhật không chạy | license_client/gui/account_page/community_page/main/i18n/server market/PRIVACY/README, sky_web | Chủ app muốn app gắn tài khoản; công cụ cho mọi người, quyền bán dành cho creator |
+| 2026-12-12 | Trang «Ủng hộ» ở app + web: QR VietQR tĩnh + tài khoản nhận tiền lấy từ máy chủ (/api/donate), tiền nội dung «UNGHO SKY» ghi là ủng hộ | donate_page/gui/community_client/ui_common/i18n/server payments+license_db+license_server+admin/PRIVACY, sky_web market/app/docs | Chủ app muốn nhận ủng hộ |

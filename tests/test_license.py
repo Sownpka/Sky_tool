@@ -25,6 +25,7 @@ import license_server  # noqa: E402
 from google_fake import make_google, sign_in, sign_up  # noqa: E402
 from license_client import LicenseClient, LicenseError  # noqa: E402
 from license_db import LicenseDB  # noqa: E402
+from test_market import sheet_json  # noqa: E402
 
 DEV_A = "a" * 32
 DEV_B = "b" * 32
@@ -42,6 +43,7 @@ class LicenseFlowTest(unittest.TestCase):
         self.payment_path = tmp / "payment.json"
         app = license_server.App(self.db, self.key, lease_days=3, payments_dir=self.payments_dir,
                                  payment_path=self.payment_path, google=make_google(tmp), free_tools=False)
+        self.app = app
         handler = license_server.make_handler(app, license_server.RateLimiter(), trust_proxy=False)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -104,6 +106,49 @@ class LicenseFlowTest(unittest.TestCase):
         c = self.client(DEV_A, "c")
         sign_up(c, self.url, "khach2")
         self.assertErr("code_other_account", c.activate, code2)
+
+    def test_creator_flag(self):
+        """Bán sheet chỉ dành cho creator đã xác minh (creator.status của /api/market/me), nhớ được khi offline."""
+        a = self.client(DEV_A, "a")
+        sign_up(a, self.url, "khach1")
+        self.assertTrue(a.logged_in)
+        self.assertFalse(a.creator)
+        self.assertFalse(a.can_sell)
+
+        body = {"token": a.token}
+        sheet = self.app.handle("/api/community/upload", {**body, "title": "Mẫu", "content": sheet_json()})["sheet"]
+        self.app.handle("/api/market/apply", {**body, "display_name": "Nhà chép", "samples": [sheet["id"]],
+                                              "bio": "Mình chép sheet Sky từ 2022, chuyên nhạc game.",
+                                              "links": ["https://youtube.com/@khach1"]})
+        a.refresh()
+        self.assertFalse(a.can_sell)  # hồ sơ đang chờ duyệt
+        self.app.market.store.decide_creator("khach1", "approved")
+        a.refresh()
+        self.assertTrue(a.can_sell)
+
+        # Mở lại app khi máy chủ tắt: vẫn nhớ là creator
+        self.stop_server()
+        self.assertErr("network", a.refresh)
+        self.assertTrue(self.client(DEV_A, "a").can_sell)
+
+        # Đăng xuất → mất quyền bán
+        a.logout()
+        self.assertFalse(a.can_sell)
+        self.assertFalse(self.client(DEV_A, "a").can_sell)
+
+    def test_creator_revoked(self):
+        a = self.client(DEV_A, "a")
+        sign_up(a, self.url, "khach1")
+        body = {"token": a.token}
+        sheet = self.app.handle("/api/community/upload", {**body, "title": "Mẫu", "content": sheet_json()})["sheet"]
+        self.app.handle("/api/market/apply", {**body, "display_name": "Nhà chép", "samples": [sheet["id"]],
+                                              "bio": "Mình chép sheet Sky từ 2022, chuyên nhạc game.",
+                                              "links": ["https://youtube.com/@khach1"]})
+        self.app.market.store.decide_creator("khach1", "approved")
+        self.assertTrue(a.check_creator())
+        self.app.market.store.decide_creator("khach1", "revoked")
+        a.refresh()
+        self.assertFalse(a.can_sell)
 
     def test_password_routes_disabled(self):
         a = self.client(DEV_A)

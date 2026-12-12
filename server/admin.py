@@ -209,7 +209,7 @@ def cmd_upgrade_reject(args):
 
 
 PAY_RESULTS = {"paid": "đã mở khoá", "unmatched": "không thấy mã đơn", "underpaid": "thiếu tiền",
-               "already": "đã mở khoá từ trước (trả 2 lần?)"}
+               "already": "đã mở khoá từ trước (trả 2 lần?)", "donation": "ủng hộ ♥"}
 
 
 def cmd_payments(args):

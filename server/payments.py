@@ -12,6 +12,10 @@ Luồng:
      App đang mở trang Tài khoản hỏi lại mỗi vài giây nên tự mở khoá ngay.
 Giao dịch không khớp (sai nội dung, thiếu tiền, trả 2 lần) được ghi lại để chủ app xử lý: `admin.py payments`.
 
+Ủng hộ (trang «Ủng hộ» của app + web, GET /api/donate → donate_info): cùng tài khoản nhận tiền, QR không kèm số tiền,
+nội dung CK = DONATE_CONTENT. Webhook thấy nội dung đó (is_donation) → ghi giao dịch kết quả "donation", không lẫn vào
+danh sách cần xử lý. Tuỳ chọn trong payment.json: "donate_message" (lời nhắn), "donate_links" [{"name", "url"}] (https).
+
 Cấu hình trong data/payment.json (xem payment.example.json / README):
     bank, account_number, account_name, amount   — hiện cho khách (đã có từ trước)
     bank_bin        — mã BIN ngân hàng 6 số (vd MB 970422, Vietcombank 970436) → có mã QR
@@ -26,6 +30,9 @@ from pathlib import Path
 
 DEFAULT_AMOUNT = 50000
 MAX_CONTENT = 300  # nội dung CK lưu lại tối đa bấy nhiêu ký tự
+DONATE_CONTENT = "UNGHO SKY"   # nội dung CK khi ủng hộ (app ngân hàng điền sẵn khi quét QR)
+_DONATE_MARK = "UNGHOSKY"      # = DONATE_CONTENT sau khi bỏ khoảng trắng / dấu (ngân hàng hay chèn, bỏ dấu cách)
+MAX_DONATE_LINKS = 5
 
 
 def load_config(path: Path) -> dict | None:
@@ -73,14 +80,46 @@ def crc16_ccitt(data: bytes) -> int:
 
 def vietqr_payload(bin_code: str, account: str, amount: int, content: str) -> str:
     """Chuỗi QR chuyển khoản theo chuẩn VietQR (NAPAS, EMVCo): app ngân hàng quét ra sẵn số tài khoản,
-    số tiền và nội dung. Nội dung chỉ giữ chữ không dấu, số, khoảng trắng (≤ 25 ký tự)."""
+    số tiền và nội dung. Nội dung chỉ giữ chữ không dấu, số, khoảng trắng (≤ 25 ký tự).
+    amount ≤ 0 → QR tĩnh không kèm số tiền (người chuyển tự nhập — dùng cho ủng hộ)."""
     account = re.sub(r"[^0-9A-Za-z]", "", account)
     content = re.sub(r"[^0-9A-Za-z ]", "", content)[:25]
     beneficiary = _tlv("00", bin_code) + _tlv("01", account)
     merchant = _tlv("00", "A000000727") + _tlv("01", beneficiary) + _tlv("02", "QRIBFTTA")
-    body = (_tlv("00", "01") + _tlv("01", "12") + _tlv("38", merchant) + _tlv("53", "704")
-            + _tlv("54", str(int(amount))) + _tlv("58", "VN") + _tlv("62", _tlv("08", content)) + "6304")
+    amount = int(amount)
+    body = (_tlv("00", "01") + _tlv("01", "12" if amount > 0 else "11") + _tlv("38", merchant) + _tlv("53", "704")
+            + (_tlv("54", str(amount)) if amount > 0 else "") + _tlv("58", "VN")
+            + _tlv("62", _tlv("08", content)) + "6304")
     return body + f"{crc16_ccitt(body.encode('ascii')):04X}"
+
+
+# ------------------------------------------------------------------- ủng hộ
+
+def is_donation(content: str) -> bool:
+    """Nội dung CK có DONATE_CONTENT (bỏ qua hoa thường, dấu cách, ký tự ngân hàng chèn thêm)."""
+    return _DONATE_MARK in re.sub(r"[^A-Z0-9]", "", (content or "").upper())
+
+
+def donate_info(cfg: dict | None) -> dict | None:
+    """Thông tin cho trang Ủng hộ (công khai, không cần đăng nhập). Chưa cấu hình tài khoản nhận tiền → None."""
+    if not cfg:
+        return None
+    info = {k: str(cfg.get(k) or "").strip()[:100] for k in ("bank", "account_number", "account_name")}
+    if not info["account_number"]:
+        return None
+    info["content"] = DONATE_CONTENT
+    bin_code = bank_bin(cfg)
+    info["qr"] = vietqr_payload(bin_code, info["account_number"], 0, DONATE_CONTENT) if bin_code else ""
+    info["message"] = str(cfg.get("donate_message") or "").strip()[:500]
+    links = []
+    for item in cfg.get("donate_links") or []:
+        if not isinstance(item, dict):
+            continue
+        name, url = str(item.get("name") or "").strip()[:40], str(item.get("url") or "").strip()[:300]
+        if name and re.match(r"^https://[^\s]+$", url):   # chỉ https — app / web mở bằng trình duyệt
+            links.append({"name": name, "url": url})
+    info["links"] = links[:MAX_DONATE_LINKS]
+    return info
 
 
 # ------------------------------------------------------------------- SePay

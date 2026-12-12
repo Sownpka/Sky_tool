@@ -41,6 +41,8 @@ Lỗi: HTTP 4xx + {"ok": false, "error": "<mã>"}.
 
 Cập nhật app (GET, xem releases.py — phát hành bằng `admin.py release`):
     /api/update                → {"ok": true, "update": {payload, sig} | null}  (bản tin ký Ed25519)
+    /api/donate                → {"ok": true, "donate": {bank, account_number, account_name, content, qr, message,
+                                  links}} — trang Ủng hộ (payments.donate_info); chưa cấu hình → 404 donate_unavailable
     /api/omr                   → {"ok": true, "pack": {payload, sig} | null}  (gói đọc ảnh / PDF, "t": "omr")
     /download/<tên file>       → file trong data/releases/ (chỉ tên đúng mẫu releases.FILE_RE / OMR_FILE_RE)
 
@@ -82,7 +84,7 @@ Chợ sheet (market.py — creator, bán sheet, thưởng xin sheet, tiền gi�
                               bpm, melody_only, accomp, compress_gaps}
                                                         → {kind, tracks, title, events, summary}  (web_convert.py, cần gói)
     POST /api/market/vault-list {q} · vault-get {id} · vault-save {id?, title, artist, source, events} · vault-delete {id}
-                                                        (kho sheet riêng của creator, chỉ chủ kho thấy)
+                                                        (kho sheet riêng của mỗi tài khoản, chỉ chủ kho thấy)
     Sheet có giá: GET /api/community/sheets/<id> chỉ trả market.PREVIEW_SECONDS giây đầu ("preview": true),
     GET .../file → 402 payment_required (người đã mua tải qua /api/market/file).
 Trang web cộng đồng (repo riêng sky_web/site — xem find_web_dir): GET /  và  /static/<file>.
@@ -201,6 +203,7 @@ RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/
                "/api/auth/google-link": 10, "/api/avatar": 1200, "/api/cover": 1200,
                "/api/cover-find": 300,  # tìm theo tên bất kỳ → gọi Deezer/iTunes: chặt hơn
                "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
+               "/api/donate": 120,
                "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
                "/api/community/like": 120, "/api/community/liked": 120, "/api/community/report": 20,
                "/api/community/mine": 60, "/api/community/get": 600, "/api/community/file": 120,
@@ -679,6 +682,15 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                     self._send(429, {"ok": False, "error": "rate_limited"})
                     return
                 self._send(200, {"ok": True, "pack": releases.read_update(app.omr_path)})
+            elif route == "/api/donate":   # trang Ủng hộ (app + web): tài khoản nhận tiền + QR, không cần đăng nhập
+                if not limiter.allow(self._client_ip(), route):
+                    self._send(429, {"ok": False, "error": "rate_limited"})
+                    return
+                info = payments.donate_info(payments.load_config(app.payment_path))
+                if info is None:
+                    self._send(404, {"ok": False, "error": "donate_unavailable"})
+                else:
+                    self._send(200, {"ok": True, "donate": info})
             elif route.startswith("/download/"):
                 self._send_release(route[len("/download/"):])
             else:

@@ -38,8 +38,9 @@
 - **Chỉ bấm phím vào Sky**: lỡ Alt+Tab sang cửa sổ khác thì app tạm dừng (không gõ bừa vào chỗ khác), quay lại game là phát tiếp. Tắt được bằng công tắc *Chỉ bấm phím vào Sky*.
 - Giao diện sáng / tối. **Chọn ngôn ngữ (Tiếng Việt / English) khi cài đặt** — gọn, không rối.
 
-> ✅ **Mọi tính năng đều miễn phí, mã nguồn mở (MIT)** — không cần code mở khoá. Tài khoản (đăng nhập Google)
-> chỉ cần khi đăng / thích sheet trên trang **Cộng đồng** hoặc mua **Sheet trả phí** của creator.
+> ✅ **Miễn phí, mã nguồn mở (MIT)** — không cần code mở khoá. Cần **đăng nhập Google** để dùng app; đăng nhập rồi
+> thì mọi tính năng (kể cả Convert, Sửa nốt) đều mở. Chỉ tài khoản **creator đã xác minh** (đăng ký miễn phí trên
+> trang web) mới **bán được sheet**.
 
 ### Tải về & chạy
 

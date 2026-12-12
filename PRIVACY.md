@@ -36,8 +36,9 @@ Liên hệ về quyền riêng tư: **hxnos.dev@gmail.com**
 
 ### 3. Dữ liệu gửi lên máy chủ
 
-Máy chủ của app là license.hxnos.com. Các tính năng Thư viện, Phát, Nghe thử, Tập chơi và Import sheet
-**không cần tài khoản**.
+Máy chủ của app là license.hxnos.com. App **cần đăng nhập** (tài khoản Google) mới dùng được; sau khi đăng
+nhập, Thư viện, Phát, Nghe thử, Tập chơi và Import sheet chạy hoàn toàn trên máy bạn, không gửi gì thêm lên
+máy chủ. App hỏi máy chủ tài khoản có phải creator đã xác minh không (chỉ creator mới bán được sheet).
 
 **Khi bạn dùng tài khoản:**
 
@@ -68,6 +69,10 @@ Máy chủ của app là license.hxnos.com. Các tính năng Thư viện, Phát,
   để tự mở khoá. Chỉ nhà phát triển xem. Giao dịch khớp tài khoản giữ tới khi tài khoản bị xoá; giao dịch không
   khớp tài khoản nào (vd ghi sai nội dung) giữ tới khi nhà phát triển xử lý xong (gán cho đúng tài khoản hoặc
   hoàn tiền).
+- **Tiền ủng hộ** (trang «Ủng hộ» trong app và trên web, không cần tài khoản): trang chỉ tải thông tin tài khoản
+  nhận tiền, không gửi gì của bạn. Khi bạn chuyển khoản với nội dung «UNGHO SKY», SePay báo cho máy chủ số tiền,
+  nội dung chuyển khoản, mã giao dịch và mã tham chiếu (nội dung có thể kèm tên người chuyển do ngân hàng tự thêm).
+  Giao dịch không gắn với tài khoản nào, chỉ nhà phát triển xem, giữ để đối soát tiền.
 
 **Khi bạn dùng Thư viện cộng đồng** (trong app hoặc trên trang web sky.hxnos.com). Xem và tải sheet
 không cần tài khoản.
@@ -103,10 +108,10 @@ không cần tài khoản.
   creator của đơn thấy đơn đó; nhà phát triển thấy tất cả để xử lý. Giao dịch ngân hàng báo về cho đơn (số tiền, nội
   dung, mã tham chiếu) chỉ nhà phát triển xem. Đơn và giao dịch được **giữ để đối soát tiền** kể cả sau khi bạn xoá
   tài khoản, lúc đó không còn gắn với tên tài khoản.
-- **File nhạc khi Convert trên web** (MIDI, MusicXML, .eop — trang Convert của creator): gửi lên máy chủ để convert
+- **File nhạc khi Convert trên web** (MIDI, MusicXML, .eop — trang Convert): gửi lên máy chủ để convert
   thành sheet, máy chủ chỉ đọc trong bộ nhớ rồi bỏ, **không lưu** file. Sheet ra chỉ được lưu khi bạn bấm đăng hoặc lưu
   vào kho sheet.
-- **Kho sheet của creator** (trên web): sheet bạn lưu vào kho — nốt, tên bài, ca sĩ, nguồn, thời gian sửa. **Chỉ bạn xem
+- **Kho sheet** (trên web): sheet bạn lưu vào kho — nốt, tên bài, ca sĩ, nguồn, thời gian sửa. **Chỉ bạn xem
   được.** Giữ tới khi bạn xoá bài khỏi kho hoặc xoá tài khoản.
 - **Trang web**: đăng nhập trên web thì trình duyệt giữ phiên đăng nhập (localStorage) tới khi bạn đăng xuất;
   trình duyệt cũng nhớ ngôn ngữ, giao diện sáng / tối, lựa chọn và kỷ lục ở trang Tập luyện (localStorage, chỉ trên
@@ -165,8 +170,8 @@ mức ít nhất cần thiết.
   cộng đồng cùng lượt thích, báo cáo, bình luận, điểm chấm, lời xin sheet, phiếu +1, hồ sơ creator, tài khoản
   nhận tiền, kho sheet của bạn (đơn chợ sheet được giữ ẩn danh để đối soát) chậm nhất 72 giờ sau khi xác minh bạn là chủ tài khoản. Bản sao lưu cũ tự hết theo chu kỳ sao lưu. Lưu ý: xoá tài khoản thì
   mất luôn quyền Convert / Sửa nốt đã mở khoá.
-- **Rút lại đồng ý**: ngừng dùng tài khoản bất cứ lúc nào; các tính năng không cần tài khoản vẫn dùng bình
-  thường. Sheet đã đăng thì bạn tự sửa hoặc xoá được bất cứ lúc nào trên trang web («Bài của tôi»).
+- **Rút lại đồng ý**: đăng xuất / ngừng dùng tài khoản bất cứ lúc nào (khi đó app không mở được nữa, trang
+  web vẫn xem và tải sheet được không cần tài khoản). Sheet đã đăng thì bạn tự sửa hoặc xoá được bất cứ lúc nào trên trang web («Bài của tôi»).
 
 Gửi yêu cầu qua kênh liên hệ ở mục 1, kèm tên đăng nhập.
 
@@ -218,8 +223,10 @@ Privacy contact: **hxnos.dev@gmail.com**
 
 ### 3. Data sent to the server
 
-The app's server is license.hxnos.com. Library, Play, Preview, Practice and Import sheet **do not need an
-account**.
+The app's server is license.hxnos.com. The app **requires signing in** (with a Google account); once signed
+in, Library, Play, Preview, Practice and Import sheet run entirely on your computer and send nothing more to
+the server. The app asks the server whether your account is a verified creator (only creators can sell
+sheets).
 
 **When you use an account:**
 
@@ -250,6 +257,11 @@ account**.
   sender's name, added by the bank) so it can unlock automatically. Only the developer sees them. Transfers
   matched to an account are kept until the account is deleted; transfers that match no account (e.g. a wrong
   message) are kept until the developer sorts them out (assigns them to the right account or refunds).
+- **Donations** (the “Donate” page in the app and on the website, no account needed): the page only loads the
+  receiving account details and sends nothing about you. When you transfer with the message “UNGHO SKY”, SePay
+  tells the server the amount, transfer message, transaction ID and bank reference (the message may include the
+  sender's name, added by the bank). The transfer isn't linked to any account; only the developer sees it, and
+  it is kept for accounting.
 
 **When you use the community library** (in the app or on the website sky.hxnos.com). Browsing and
 downloading sheets need no account.
@@ -287,10 +299,10 @@ downloading sheets need no account.
   The buyer and the creator of an order can see it; the developer sees all orders to handle them. Bank transactions
   reported for an order (amount, message, reference) are seen only by the developer. Orders and transactions are
   **kept for accounting** even after you delete your account; they are then no longer linked to your username.
-- **Music files converted on the website** (MIDI, MusicXML, .eop — the creator Convert page): sent to the server to be
+- **Music files converted on the website** (MIDI, MusicXML, .eop — the Convert page): sent to the server to be
   converted into a sheet; the server reads them in memory and discards them, **without saving** the file. The resulting
   sheet is only stored when you post it or save it to your sheet vault.
-- **Creator sheet vault** (on the website): the sheets you save there — notes, title, artist, source, edit time.
+- **Sheet vault** (on the website): the sheets you save there — notes, title, artist, source, edit time.
   **Only you can see it.** Kept until you delete them from the vault or delete your account.
 - **Website**: when you sign in on the website, your browser keeps the sign-in session (localStorage) until
   you sign out; it also remembers the language, light / dark theme, and Practice settings and best results (localStorage, on your
@@ -350,7 +362,8 @@ data as needed.
   uploaded to the community and your likes, reports, comments, ratings, song requests, votes, creator profile,
   payout account, sheet vault (marketplace orders are kept, unlinked, for accounting) within 72 hours of confirming you own the account. Old backups expire with the backup cycle. Deleting the account also
   removes the Convert / Edit notes unlock you paid for.
-- **Withdraw consent**: stop using the account at any time; features that need no account keep working.
+- **Withdraw consent**: sign out / stop using the account at any time (the app then can't be opened; the
+  website still lets you browse and download sheets without an account).
   You can edit or delete your uploaded sheets at any time on the website (“My sheets”).
 
 Send requests to the contact in section 1, with your username.

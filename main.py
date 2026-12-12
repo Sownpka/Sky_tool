@@ -36,6 +36,10 @@ def main():
     command = sys.argv[1]
     sys.argv = [sys.argv[0]] + sys.argv[2:]  # để argparse con xử lý phần còn lại
 
+    if command in ("convert", "eop", "score", "import", "play"):
+        import license_client
+        license_client.require_login_cli()  # phải đăng nhập (trong app) trước
+
     if command == "convert":
         midi_converter.main()
     elif command == "eop":

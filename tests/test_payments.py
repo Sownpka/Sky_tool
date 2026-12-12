@@ -52,6 +52,35 @@ class PureFunctionsTest(unittest.TestCase):
         self.assertTrue(body.endswith("6304"))
         self.assertEqual(crc, f"{payments.crc16_ccitt(body.encode()):04X}")
 
+    def test_vietqr_static_without_amount(self):
+        """Ủng hộ: QR tĩnh (01 = 11), không có trường số tiền 54 → người chuyển tự nhập."""
+        qr = payments.vietqr_payload("970422", "0123456789", 0, payments.DONATE_CONTENT)
+        self.assertTrue(qr.startswith("000201010211"))
+        self.assertNotIn("5303704" + "54", qr)
+        self.assertIn("5303704" + "5802VN", qr)
+        self.assertIn("0809UNGHO SKY", qr)
+        self.assertEqual(qr[-4:], f"{payments.crc16_ccitt(qr[:-4].encode()):04X}")
+
+    def test_donation_detection_and_info(self):
+        for content in ("UNGHO SKY", "MBVCB.123.UNGHO SKY.CT tu NGUYEN VAN B", "ung ho sky", "IBFT UNG-HO-SKY"):
+            self.assertTrue(payments.is_donation(content), content)
+        self.assertFalse(payments.is_donation("chuyen tien"))
+        self.assertIsNone(payments.donate_info(None))
+        self.assertIsNone(payments.donate_info({"bank": "MB"}))  # chưa có số tài khoản
+        info = payments.donate_info({"bank": "MB", "bank_bin": "970422", "account_number": ACCOUNT,
+                                     "account_name": "NGUYEN VAN A", "sepay_api_key": KEY, "amount": 50000,
+                                     "donate_message": "Cảm ơn bạn!",
+                                     "donate_links": [{"name": "Ko-fi", "url": "https://ko-fi.com/x"},
+                                                      {"name": "Lạ", "url": "javascript:alert(1)"},
+                                                      {"name": "", "url": "https://a.b"}, "rác"]})
+        self.assertEqual(info["content"], "UNGHO SKY")
+        self.assertTrue(info["qr"].startswith("000201010211"))
+        self.assertEqual(info["links"], [{"name": "Ko-fi", "url": "https://ko-fi.com/x"}])
+        self.assertEqual(info["message"], "Cảm ơn bạn!")
+        self.assertNotIn("sepay_api_key", info)   # không lộ khoá webhook
+        self.assertNotIn("amount", info)
+        self.assertEqual(payments.donate_info({"account_number": ACCOUNT})["qr"], "")  # thiếu BIN → không QR
+
     def test_bank_bin_and_price(self):
         self.assertEqual(payments.bank_bin({"bank_bin": "970 422"}), "970422")
         self.assertEqual(payments.bank_bin({"bank_bin": "MB"}), "")
@@ -237,6 +266,22 @@ class AutoPaymentFlowTest(unittest.TestCase):
         self.assertEqual(self.db.payment_transactions(), [])
         with self.assertRaises(LicenseError):
             self.db.resolve_payment(pending[1]["id"])
+
+    def test_donation_webhook_and_api(self):
+        with urllib.request.urlopen(self.url + "/api/donate", timeout=5) as resp:
+            data = json.loads(resp.read())
+        self.assertEqual(data["donate"]["account_number"], ACCOUNT)
+        self.assertEqual(data["donate"]["content"], "UNGHO SKY")
+        self.assertNotIn("sepay_api_key", json.dumps(data))
+        # Tiền ủng hộ: ghi lại, không nằm trong danh sách cần xử lý
+        self.assertEqual(self.hook("MBVCB.9.UNGHO SKY.CT tu B", amount=20000)[1]["result"], "donation")
+        self.assertEqual(self.results(), ["donation"])
+        self.assertEqual(self.db.payment_transactions(), [])
+        # Chưa có tài khoản nhận tiền → 404
+        self.payment_path.write_text("{}", encoding="utf-8")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self.url + "/api/donate", timeout=5)
+        self.assertEqual(ctx.exception.code, 404)
 
     def test_payment_closes_pending_screenshot(self):
         a = self.client(DEV_A, "a")

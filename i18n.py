@@ -372,10 +372,40 @@ STRINGS = {
     "nav_account": ("Tài khoản", "Account"),
     "account_title": ("Tài khoản", "Account"),
     "account_desc": (
-        "Không bắt buộc — mọi tính năng của app đều miễn phí. Đăng nhập để đăng / thích sheet Cộng đồng và mua "
-        "sheet trả phí.",
-        "Optional — every app feature is free. Sign in to upload or like Community sheets and to buy paid sheets.",
+        "Đăng nhập bằng Google để dùng app, đăng / thích sheet Cộng đồng và mua sheet trả phí.",
+        "Sign in with Google to use the app, upload or like Community sheets and buy paid sheets.",
     ),
+    "nav_donate": ("Ủng hộ", "Donate"),
+    "donate_title": ("Ủng hộ nhà phát triển", "Support the developer"),
+    "donate_desc": ("Sky Auto Player miễn phí và mã nguồn mở — ủng hộ để app được duy trì, phát triển tiếp.",
+                    "Sky Auto Player is free and open source — donations keep it running and growing."),
+    "donate_thanks": (
+        "Cảm ơn bạn đã dùng Sky Auto Player! Nếu app giúp ích cho bạn, một chút ủng hộ sẽ giúp trả tiền máy chủ và "
+        "có thêm thời gian làm tính năng mới. Không bắt buộc — mọi tính năng vẫn miễn phí.",
+        "Thanks for using Sky Auto Player! If it helps you, a small donation pays for the server and buys time for new "
+        "features. Totally optional — every feature stays free.",
+    ),
+    "donate_amount_hint": ("Số tiền tuỳ bạn — nhập trong app ngân hàng. Giữ nguyên nội dung chuyển khoản để mình "
+                           "biết đây là tiền ủng hộ.",
+                           "Any amount you like — enter it in your banking app. Keep the transfer message so it's "
+                           "recorded as a donation."),
+    "donate_other": ("Cách khác:", "Other ways:"),
+    "donate_unavailable": ("Chưa có thông tin ủng hộ. Quay lại sau nhé!", "Donation details aren't available yet. "
+                           "Check back later!"),
+    "donate_network": ("Không tải được thông tin ủng hộ — kiểm tra mạng rồi thử lại.",
+                       "Couldn't load donation details — check your connection and try again."),
+    "donate_retry": ("Thử lại", "Try again"),
+    "loading_short": ("Đang tải…", "Loading…"),
+    "account_gate_title": ("Đăng nhập để dùng Sky Auto Player", "Sign in to use Sky Auto Player"),
+    "account_creator_yes": ("Creator đã xác minh — được bán sheet", "Verified creator — you can sell sheets"),
+    "account_creator_no": ("Tài khoản thường — chỉ creator mới bán được sheet",
+                           "Regular account — only creators can sell sheets"),
+    "account_creator_apply": ("Đăng ký creator ↗", "Become a creator ↗"),
+    "account_creator_manage": ("Trang creator ↗", "Creator page ↗"),
+    "com_upload_sell_creator": ("Đăng miễn phí; muốn đặt giá bán thì sửa bài trên web («Bài của tôi»).",
+                                "Posted for free; to set a price, edit it on the website (\"My sheets\")."),
+    "com_upload_sell_no": ("Đăng miễn phí — chỉ creator đã xác minh mới bán được sheet.",
+                           "Posted for free — only verified creators can sell sheets."),
     "account_not_configured": (
         "Bản app này chưa được cấu hình máy chủ tài khoản. Các tính năng khác vẫn dùng bình thường.",
         "This build has no account server configured. Everything else still works.",

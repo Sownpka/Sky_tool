@@ -61,6 +61,12 @@ tài khoản đó); `pay-resolve <#> --note "đã hoàn tiền"` đánh dấu đ
 SePay gửi lại cùng giao dịch thì máy chủ bỏ qua (chống mở khoá / ghi 2 lần). Tài khoản đã mua thì app không hiện
 QR nữa (chỉ còn **Xin cấp lại cho máy này**), tránh khách trả lần hai.
 
+**Ủng hộ** (trang «Ủng hộ» của app, #/donate trên web): `GET /api/donate` trả cùng tài khoản trong `data/payment.json`
+kèm QR VietQR tĩnh (không có số tiền, người ủng hộ tự nhập), nội dung CK `UNGHO SKY`. Tuỳ chọn trong `payment.json`:
+`"donate_message"` (lời cảm ơn thay câu mặc định) và `"donate_links": [{"name": "Ko-fi", "url": "https://..."}]` (chỉ
+https, tối đa 5). Webhook thấy nội dung đó → giao dịch ghi `donation`, không vào danh sách cần xử lý;
+`python admin.py payments --all` để xem. Chưa có `account_number` thì trang báo chưa có thông tin ủng hộ.
+
 ## Creator, bán sheet và thưởng xin sheet (market.py)
 
 Tiền đi qua **cùng tài khoản nhận tiền** trong `data/payment.json` (và cùng webhook SePay). Không thu phí: creator nhận
@@ -80,15 +86,16 @@ phân biệt. Mọi việc của chủ app làm trên trang web **#/admin**:
 khiếu nại; thưởng: chờ creator nộp sheet, nộp rồi mới đếm 3 ngày) → `released` (chờ trả creator; tự chuyển khi hết hạn
 không khiếu nại) → `paid_out`. Nhánh khác: `disputed`, `refund` → `refunded`, `cancelled`. Gói Convert + Sửa nốt mua
 trên web: tiền về là mở khoá luôn (`done`); quyền chưa gắn máy, app mở bằng tài khoản đó thì tự gắn máy đầu tiên.
-Creator đã duyệt **và** tài khoản đã có gói (mua trong app hay trên web) → dùng Convert / Sửa nốt trên web (#/studio).
+Convert / Sửa nốt (#/studio) / Kho sheet trên web: **mọi tài khoản đã đăng nhập** (từ 2026-12-12, `market.tools_unlocked`).
+Chỉ creator đã duyệt mới **bán được sheet** (đặt giá — `check_price`) và nhận thưởng xin sheet (`submit_bounty`).
 Trang Convert trên web (#/convert) chạy **trên máy chủ** (`web_convert.py`, route `/api/market/convert`, máy chủ tự kiểm
 quyền) bằng chính code convert của app: MIDI, MusicXML (.musicxml / .xml / .mxl), Everyone Piano (.eop), đủ tuỳ chọn như
 app. Ảnh / PDF (OMR) chỉ trong app. Bản triển khai cần **chép các file app sau vào `app/`** cạnh `license_server.py`:
 `midi_converter.py score_importer.py eop_importer.py app_config.py omr_pack.py updater.py`, và **build lại image**
 (deploy/Dockerfile đã thêm `mido`). Thiếu thì trang Convert báo «Máy chủ chưa bật Convert» (`convert_unavailable`), phần
 còn lại vẫn chạy. File ≤ 2 MB, chỉ đọc trong bộ nhớ.
-**Kho sheet** (#/vault, bảng `creator_vault`): mỗi creator cất riêng tối đa `VAULT_LIMIT` (300) sheet, chỉ chủ kho đọc được.
-Creator bị thu hồi vẫn xem / tải / xoá được bài trong kho, không lưu thêm. Xoá tài khoản xoá luôn kho.
+**Kho sheet** (#/vault, bảng `creator_vault` — tên cũ): mỗi tài khoản cất riêng tối đa `VAULT_LIMIT` (300) sheet, chỉ chủ kho
+đọc được. Xoá tài khoản xoá luôn kho.
 
 Sheet có giá: ai chưa mua chỉ nghe thử / tập `PREVIEW_SECONDS` (20) giây đầu; `GET …/file` trả 402 (app bản cũ báo lỗi
 khi tải sheet bán — người mua tải trên web). Sheet đã có người mua không xoá được. Xoá tài khoản xoá hồ sơ creator +
