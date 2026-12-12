@@ -59,7 +59,16 @@ ui_common.py        → bảng màu C, font(), fmt_time(), mix(), mix_hex() dùn
                        khung cỡ cố định, chỉ đổi theo cửa sổ khi ngừng kéo RESIZE_SETTLE_MS (dàn lại cả trang ~130 ms)
 song_list.py        → SongList: danh sách bài Thư viện trên 1 tk.Canvas, chỉ vẽ dòng đang hiện (thay CTkScrollableFrame
                        + 1 CTkButton/bài: tải lại 0.66s→0.08s, chọn bài 150ms→37ms). Cuộn mượt, thanh cuộn kéo được,
-                       phím ↑/↓ chọn bài. Tránh đặt tên trùng tkinter: _setup, _w (dùng _rebuild, _vw)
+                       phím ↑/↓ chọn bài. Tránh đặt tên trùng tkinter: _setup, _w (dùng _rebuild, _vw).
+                       Dòng có "cover" + SongList(covers=CoverCache) → vẽ ảnh bìa bo góc thay ô chữ cái khi tải xong
+cover_cache.py      → ảnh bìa cho SongList (Thư viện + Cộng đồng): hỏi máy chủ /api/cover/<id> (bài cộng đồng / tải từ
+                       cộng đồng) hoặc /api/cover-find?t=<tên file> (bài khác); 1 luồng tải, đệm ở {app}/covers
+                       (có ảnh 30 ngày, không có 1 ngày). 404 kèm X-Cover: pending → hỏi lại (chờ gấp đôi, tối đa 10 phút),
+                       none → nhớ không có. Máy chủ tìm ảnh: server/media.py (Deezer → iTunes, đệm data/covers, tìm sẵn)
+intro.py            → intro lúc mở app: phát assets/intro.webp (dựng sẵn bằng installer/build_intro.py, cùng kịch bản
+                       intro web) trong cửa sổ không viền rồi mờ dần. gui._prepare_for_intro làm trước lần vẽ lại toàn bộ
+                       của CTk (~1 s) + hiện cửa sổ chính trong suốt → intro không khựng. Bấm / Esc bỏ qua; settings
+                       show_intro (công tắc ở thanh bên); Windows tắt hiệu ứng hoạt hình thì bỏ qua
 song_search.py      → tìm bài Thư viện: bỏ dấu (đ→d), coi _-.() như khoảng trắng, bỏ qua khoảng trắng, từ theo
                        thứ tự bất kỳ, chữ cái đầu ("bdmt"), sai 1–2 chữ, gõ thiếu chữ; filter_rank() xếp bài khớp
                        nhất lên đầu, khớp tên file gốc (source) chỉ tính nửa điểm. Test: tests/test_song_search.py
@@ -219,6 +228,7 @@ installer/          → trình cài đặt Inno Setup (build_installer.bat → I
                        không còn nút đổi ngôn ngữ trong GUI. Vietnamese.isl = gói ngôn ngữ tiếng Việt cho Inno Setup 6.5+
                        (đã chạy với Inno Setup 7). /UPDATE=1: chờ app thoát (WMI theo tên tiến trình) rồi mở lại app.
                        Phiên bản = APP_VERSION (build.bat / build_installer.bat đọc từ app_config).
+                       build_intro.py = dựng assets/intro.webp (cần numpy, ~4 phút) — chạy lại khi đổi logo.
                        publish_update.ps1 = ký bản tin (sign_update.py) + đẩy lên home server (scp + admin.sh release).
                        Khoá cập nhật: %APPDATA%/SkyAutoPlayer-release/update_signing_key.pem (SKY_UPDATE_KEY) — chủ app
                        phải sao lưu; đổi khoá = bản đã cài không nhận cập nhật nữa
@@ -308,3 +318,4 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-09 | Logo mới «Sky Sheet» (assets/icon.png, icon.ico 16–256 px; web icon.png/favicon.png, bỏ icon.svg; ảnh gốc 1024 px ở docs/logo.png) | assets/gui/sky_web | Chủ app đổi nhận diện |
 | 2026-12-10 | Ghi «Phát triển bởi Fernxel» + logo (assets/fernxel-dark.png, fernxel-light.png, bản gốc docs/; web site/fernxel-*.png ở chân trang), nhà phát hành exe/cài đặt = Fernxel Studio, chính sách + điều khoản: «Fernxel Studio phát triển và vận hành» | gui/app_config/i18n/build.bat/installer/PRIVACY/sky_web | Chủ app đưa studio Fernxel làm đơn vị phát triển, vận hành |
 | 2026-12-11 | Bỏ bán gói mở khoá Convert + Sửa nốt: mọi tính năng miễn phí, gỡ ổ khoá / trang nâng cấp / kiểm tra ở CLI; chuẩn bị công khai mã nguồn | gui/account_page/license_client/main/i18n/README | Đăng mã nguồn công khai trên GitHub để người dùng tự kiểm tra, đỡ bị cảnh báo |
+| 2026-12-12 | Ảnh bìa bài hát trong Thư viện + Cộng đồng (máy chủ tự tìm trên Deezer / iTunes, API /api/cover-find theo tên bài), intro lúc mở app giống intro web | cover_cache/song_list/intro/gui/server media+license_server/installer/PRIVACY | Ô chữ cái đơn điệu; web đã có ảnh bìa + intro, app cần giống |
