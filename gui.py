@@ -58,6 +58,7 @@ from midi_converter import DEFAULT_KEY_LAYOUT
 from key_grid import KeyGrid
 from song_list import SongList
 import cover_cache
+import intro
 from ui_common import (C, AutoScrollFrame, Segmented, Tooltip, font, fmt_time, icon, reduce_resize_repaint,
                        switch)
 
@@ -104,6 +105,9 @@ class SkyAutoPlayerApp(ctk.CTk):
         self.minsize(960, 690)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._set_window_icon()
+        # Intro: cửa sổ chính ẩn trong lúc dựng giao diện (intro đứng ở khung đầu), dựng xong thì phát
+        self.withdraw()
+        self._intro = intro.Intro.create(self, enabled=bool(self.settings.get("show_intro", True)))
 
         app_config.SHEETS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -198,6 +202,10 @@ class SkyAutoPlayerApp(ctk.CTk):
         self._build()
         self._load_library(select=self.settings.get("last_sheet") or None)
         self._note_version_change()
+        if self._intro is not None:
+            self._intro.play(on_reveal=self.deiconify)
+        else:
+            self.deiconify()
         self.bind_all("<Control-f>", self._focus_search, add="+")
         self.bind_all("<Control-F>", self._focus_search, add="+")
         self.after(POLL_MS, self._poll)
@@ -330,8 +338,10 @@ class SkyAutoPlayerApp(ctk.CTk):
 
     def _build(self):
         """Dựng (hoặc dựng lại khi đổi ngôn ngữ) toàn bộ giao diện."""
+        intro_win = self._intro.win if getattr(self, "_intro", None) is not None else None
         for child in self.winfo_children():
-            child.destroy()
+            if child is not intro_win:  # intro lúc mở app đang chạy: giữ lại
+                child.destroy()
 
         # Toàn bộ giao diện nằm trong 1 khung "vỏ" kích thước cố định, chỉ đổi theo cửa sổ khi người dùng
         # ngừng kéo (_on_window_configure). Mỗi widget CustomTkinter là 1 canvas tự vẽ lại → dàn lại cả
@@ -473,6 +483,13 @@ class SkyAutoPlayerApp(ctk.CTk):
         if ctk.get_appearance_mode().lower() == "dark":
             self._dark_switch.select()
         self._dark_switch.grid(row=0, column=1, sticky="e", padx=(0, 6), pady=10)
+        ctk.CTkLabel(box, text="  " + t("intro_on_start"), image=icon("star", 15, C["muted"]),
+                     compound="left", font=font(12), text_color=C["text"], anchor="w").grid(
+            row=1, column=0, sticky="w", padx=(12, 6), pady=(0, 10))
+        self._intro_switch = switch(box, command=self._on_intro_switch)
+        if self.settings.get("show_intro", True):
+            self._intro_switch.select()
+        self._intro_switch.grid(row=1, column=1, sticky="e", padx=(0, 6), pady=(0, 10))
 
         bottom = ctk.CTkFrame(bar, fg_color="transparent")
         bottom.grid(row=22, column=0, sticky="ew", padx=22, pady=(0, 16))
@@ -2273,6 +2290,10 @@ class SkyAutoPlayerApp(ctk.CTk):
         ctk.set_appearance_mode(mode)
         self._editor.refresh()  # canvas tk không tự đổi màu theo chế độ sáng/tối
         self.settings["appearance"] = mode
+        app_config.save_settings(self._collect_settings())
+
+    def _on_intro_switch(self):
+        self.settings["show_intro"] = bool(self._intro_switch.get())
         app_config.save_settings(self._collect_settings())
 
     def _collect_settings(self) -> dict:

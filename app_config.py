@@ -61,6 +61,7 @@ SUPPORTED_LANGUAGES = ("vi", "en")
 DEFAULT_SETTINGS = {
     "language": "vi",
     "appearance": "dark",
+    "show_intro": True,      # intro lúc mở app (intro.py), tắt ở thanh bên
     "delay": 5,
     "loop": False,
     "speed": 1.0,

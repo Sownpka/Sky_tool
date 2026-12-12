@@ -24,6 +24,8 @@ STRINGS = {
     "sec_output": ("Lưu bài", "Save as"),
     "language": ("Ngôn ngữ", "Language"),
     "dark_mode": ("Giao diện tối", "Dark mode"),
+    "intro_on_start": ("Intro khi mở app", "Intro on start"),
+    "intro_skip": ("Bỏ qua", "Skip"),
     "browse": ("Chọn…", "Browse…"),
     "ready": ("Sẵn sàng.", "Ready."),
     "error": ("Lỗi", "Error"),
