@@ -99,6 +99,8 @@ Type: files; Name: "{app}\lang.cfg"
 ; Công cụ đọc ảnh / PDF: gói app tự tải (omr_pack.py) + môi trường cũ của setup_omr.bat — cài lại được
 Type: filesandordirs; Name: "{app}\omr-runtime"
 Type: filesandordirs; Name: "{app}\.venv-omr"
+; Ảnh bìa bài hát tải từ máy chủ (cover_cache.py) — chỉ là bộ nhớ đệm
+Type: filesandordirs; Name: "{app}\covers"
 
 [Code]
 function IsUpdateMode(): Boolean;

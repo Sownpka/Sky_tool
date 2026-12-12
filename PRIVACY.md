@@ -6,7 +6,7 @@
 <!-- LANG:vi -->
 ## Tiếng Việt
 
-Cập nhật lần cuối: 11/12/2026
+Cập nhật lần cuối: 12/12/2026
 
 **Tóm tắt:** Sky Auto Player chạy trên máy của bạn. Bài nhạc, sheet và phím bạn gõ không bị gửi đi đâu.
 App chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản (để mở khoá Convert / Sửa nốt), khi dùng Thư viện
@@ -114,6 +114,13 @@ không cần tài khoản.
   (Việt Nam: tiếng Việt, nơi khác: tiếng Anh; vẫn đổi được), không lưu lại. Trang web không dùng cookie,
   quảng cáo hay công cụ theo dõi. Điều khoản sử dụng của trang web nằm ở mục «Điều khoản» cuối trang.
 
+**Ảnh bìa bài hát** (trong app và trên trang web, không cần tài khoản): để hiện ảnh bìa trong danh sách bài, app
+hỏi máy chủ ảnh của từng bài. Bài tải từ cộng đồng: app chỉ gửi số bài. Bài khác trong Thư viện: app gửi **tên
+bài** (tên file sheet), không gửi nốt nhạc hay file. Máy chủ tìm ảnh trên Deezer / iTunes theo tên bài (họ
+không thấy địa chỉ IP của bạn), lưu ảnh tìm được theo tên bài, không gắn với bạn hay tài khoản nào. Tên bài
+có thể nằm trong nhật ký truy cập (mục dưới). Ảnh tải về lưu trong thư mục covers cạnh app; xoá thư mục đó
+bất cứ lúc nào cũng được.
+
 **Mỗi lần app kết nối máy chủ** (kể cả kiểm tra bản cập nhật hay tải gói đọc PDF khi chưa có tài khoản):
 
 - **Địa chỉ IP, thời gian, đường dẫn yêu cầu và phiên bản app.** Dùng để chống dò mật khẩu / spam (giới
@@ -139,6 +146,8 @@ không cần tài khoản.
 - **SePay** (sepay.vn): theo dõi tài khoản nhận tiền của nhà phát triển để báo cho máy chủ khi có tiền vào, nên
   SePay thấy giao dịch chuyển khoản của bạn (số tiền, nội dung, thời gian, thông tin ngân hàng gửi kèm) theo
   chính sách của họ. App không gửi gì cho SePay.
+- **Deezer, Apple iTunes**: máy chủ tìm ảnh bìa trên dịch vụ tìm nhạc công khai của họ, chỉ gửi tên bài
+  (và ca sĩ nếu có), không gửi gì về bạn.
 - **Máy chủ**: do nhà phát triển tự vận hành. Dữ liệu nằm trên máy chủ đó và trên các bản sao lưu của nó.
 
 ### 6. Bảo mật
@@ -178,7 +187,7 @@ cập nhật app.
 <!-- LANG:en -->
 ## English
 
-Last updated: 11 December 2026
+Last updated: 12 December 2026
 
 **In short:** Sky Auto Player runs on your computer. Your music, sheets and keystrokes are not sent
 anywhere. The app only sends data to its server when you use an account (to unlock Convert / Edit notes),
@@ -289,6 +298,13 @@ downloading sheets need no account.
   your IP address (Vietnam: Vietnamese, elsewhere: English; you can still switch); it isn't stored. The website uses
   no cookies, ads or trackers. The website's terms of use are under “Terms” at the bottom of the page.
 
+**Song cover images** (in the app and on the website, no account needed): to show cover images in song lists,
+the app asks the server for each song's picture. For songs downloaded from the community, the app sends only
+the sheet number. For other songs in your Library it sends the **song title** (the sheet's file name) — never
+the notes or the file. The server looks the title up on Deezer / iTunes (they don't see your IP address) and
+stores the picture it finds by title, not linked to you or any account. The title may appear in the access
+log (below). Downloaded pictures are kept in the covers folder next to the app; you can delete it at any time.
+
 **Every time the app contacts the server** (including update checks and downloading the PDF reader, even
 without an account):
 
@@ -315,6 +331,8 @@ without an account):
 - **SePay** (sepay.vn): watches the developer's receiving account and tells the server when money arrives, so
   SePay sees your transfer (amount, message, time, details sent by the bank) under its own policy. The app
   sends nothing to SePay.
+- **Deezer, Apple iTunes**: the server looks up cover images through their public music search, sending
+  only the song title (and artist, if any) — nothing about you.
 - **Server**: run by the developer. Data lives on that server and its backups.
 
 ### 6. Security

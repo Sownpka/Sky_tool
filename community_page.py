@@ -27,6 +27,7 @@ from community_client import CommunityClient, CommunityError, events_to_sheet
 from i18n import t
 from key_grid import KeyGrid
 from song_list import SongList
+import cover_cache
 from ui_common import C, Segmented, font, fmt_time, icon
 
 POLL_MS = 60
@@ -114,7 +115,7 @@ class CommunityPage(ctk.CTkFrame):
         self._search.bind("<Return>", lambda _e: self.reload())
         Segmented(left, values=[t("com_sort_" + s) for s in SORTS], variable=self.v_sort, height=30,
                   command=lambda _v: self._on_sort()).grid(row=1, column=0, sticky="w", padx=14, pady=(0, 8))
-        self._list = SongList(left, on_select=self._select)
+        self._list = SongList(left, on_select=self._select, covers=cover_cache.get_cache(app._license))
         self._list.grid(row=2, column=0, sticky="nsew", padx=(8, 4))
         self._more_btn = app._ghost_button(left, t("com_more"), self._load_more, "next", height=32)
         self._list_status = ctk.CTkLabel(left, text="", font=font(12), text_color=C["muted"], wraplength=300)
@@ -304,8 +305,8 @@ class CommunityPage(ctk.CTkFrame):
         return "  ·  ".join(parts)
 
     def _render_list(self):
-        self._list.set_items([{"path": f"c:{it['id']}", "title": it["title"], "meta": self._row_meta(it)}
-                              for it in self._items])
+        self._list.set_items([{"path": f"c:{it['id']}", "title": it["title"], "meta": self._row_meta(it),
+                               "cover": cover_cache.community_ref(it["id"])} for it in self._items])
         self._list.set_selected(f"c:{self._selected['id']}" if self._selected else None, reveal=False)
         empty = t("com_loading") if self._loading else (self._error or t("com_empty"))
         self._list.set_empty_text(empty)

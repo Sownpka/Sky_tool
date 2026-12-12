@@ -268,6 +268,18 @@ class MediaHttpTest(unittest.TestCase):
         self.app.community.store.admin_set_status(sheet["id"], "hidden")
         self.assertEqual(self.get(f"/api/cover/{sheet['id']}")[0], 404)
 
+    def test_cover_find_by_title(self):
+        from urllib.parse import quote
+        status, headers, raw = self.get("/api/cover-find?t=" + quote("Lạc Trôi piano") + "&a=")
+        self.assertEqual((status, raw), (200, JPEG))
+        self.assertEqual(self.get("/api/cover-find?t=" + quote("Bài không tồn tại gì cả"))[0], 404)
+        self.assertEqual(self.get("/api/cover-find")[0], 404)  # thiếu tên
+        self.assertEqual(self.get("/api/cover-find?t=a")[0], 404)  # tên quá ngắn: không tìm
+        self.assertEqual(self.get("/api/cover-find/x?t=" + quote("Lạc Trôi"))[0], 404)
+        codes = [self.get("/api/cover-find?t=" + quote("Lạc Trôi"))[0]
+                 for _ in range(license_server.RATE_LIMITS["/api/cover-find"])]
+        self.assertEqual(codes[-1], 429)  # 2 lần ở trên + 300 → vượt giới hạn
+
 
 if __name__ == "__main__":
     unittest.main()

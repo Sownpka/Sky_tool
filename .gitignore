@@ -26,6 +26,7 @@ sheets/*
 
 # Kết quả nhận dạng bản nhạc (OMR) — cache cục bộ
 omr_cache/
+covers/
 
 # Môi trường ảo riêng cho oemer (OMR)
 .venv-omr/

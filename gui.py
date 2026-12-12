@@ -57,6 +57,7 @@ from i18n import t
 from midi_converter import DEFAULT_KEY_LAYOUT
 from key_grid import KeyGrid
 from song_list import SongList
+import cover_cache
 from ui_common import (C, AutoScrollFrame, Segmented, Tooltip, font, fmt_time, icon, reduce_resize_repaint,
                        switch)
 
@@ -798,7 +799,8 @@ class SkyAutoPlayerApp(ctk.CTk):
         self._search_entry.bind("<KeyRelease>", self._on_search)
         self._search_entry.bind("<Escape>", self._clear_search)
 
-        self._song_list = SongList(list_card, on_select=self._select_song)
+        self._song_list = SongList(list_card, on_select=self._select_song,
+                                   covers=cover_cache.get_cache(self._license))
         self._song_list.grid(row=2, column=0, sticky="nsew", padx=(8, 4), pady=(0, 10))
 
         # Khung phát
@@ -1042,6 +1044,13 @@ class SkyAutoPlayerApp(ctk.CTk):
             meta += "  ·  " + t("from_community")
         return ("♥  " + meta) if self._collections.is_favorite(info["path"]) else meta
 
+    @staticmethod
+    def _cover_ref(info: dict) -> str:
+        """Ảnh bìa: bài tải từ cộng đồng → ảnh của sheet đó, bài khác → máy chủ tìm theo tên bài."""
+        if info.get("community_id") is not None:
+            return cover_cache.community_ref(info["community_id"])
+        return cover_cache.title_ref(info["title"])
+
     def _on_search(self, _event=None):
         self._search_text = self._search_entry.get()
         self._apply_filter()
@@ -1056,8 +1065,8 @@ class SkyAutoPlayerApp(ctk.CTk):
     def _apply_filter(self):
         if not hasattr(self, "_song_list"):
             return
-        items = [{"path": info["path"], "title": info["title"], "meta": self._row_meta(info)}
-                 for info in self._visible_songs()]
+        items = [{"path": info["path"], "title": info["title"], "meta": self._row_meta(info),
+                  "cover": self._cover_ref(info)} for info in self._visible_songs()]
         self._song_list.set_items(items)
         if not self._songs:
             empty = t("library_empty")

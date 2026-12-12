@@ -10,18 +10,23 @@ các dòng đang hiện trên màn hình (dùng lại 1 nhóm item cố định)
   - Cuộn chuột mượt (trượt dần tới vị trí đích, ~60 khung hình/giây), kéo thanh cuộn được
   - Rê chuột tô sáng dòng, bài đang chọn tô màu nhấn; tên dài tự cắt "…"
   - move_selection(±1) cho phím mũi tên (gui gọi), chọn bài thì tự cuộn cho bài hiện trong khung
+  - Ảnh bìa: dòng có "cover" (cover_cache.community_ref / title_ref) và SongList có covers=CoverCache →
+    vẽ ảnh bo góc thay ô chữ cái khi ảnh tải xong; chưa có / không có ảnh thì vẫn là ô chữ cái
 Lưu ý: CTkFrame / tkinter dùng sẵn tên self._canvas, _draw, _setup, _w → ở đây dùng _cv, _render, _rebuild, _vw.
 """
 
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+from collections import OrderedDict
 
 import customtkinter as ctk
+from PIL import Image, ImageDraw, ImageTk
 
 from ui_common import C, FONT_FAMILY, TILE_HUES, mix_hex, round_rect
 
 FRAME_MS = 15
+COVER_POLL_MS = 250   # hỏi bộ ảnh bìa có ảnh mới tải xong chưa
 ROW_H = 56            # chiều cao 1 dòng (trước khi nhân DPI)
 ROW_GAP = 2
 PAD_X = 6             # lề trái/phải của nền dòng
@@ -30,12 +35,28 @@ TILE = 36             # ô chữ cái đầu bên trái mỗi dòng
 BAR_W = 6             # thanh cuộn
 SCROLL_ROWS = 1.6     # 1 nấc lăn chuột cuộn bao nhiêu dòng
 SCROLL_EASE = 20.0    # càng lớn càng tới đích nhanh
+PHOTO_ITEMS = 300     # số ảnh bìa đã dựng giữ lại (mỗi ảnh vài KB)
+
+
+def rounded(im: Image.Image, side: int, radius: float) -> Image.Image:
+    """Ảnh vuông → cỡ side×side, bo góc trong suốt (vẽ mặt nạ to gấp 4 rồi thu nhỏ cho mịn cạnh)."""
+    out = im.convert("RGBA").resize((side, side), Image.LANCZOS)
+    big = side * 4
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=radius * 4, fill=255)
+    alpha = Image.composite(out.getchannel("A"), Image.new("L", (side, side), 0),
+                            mask.resize((side, side), Image.LANCZOS))
+    out.putalpha(alpha)
+    return out
 
 
 class SongList(ctk.CTkFrame):
-    def __init__(self, master, on_select, bg=None):
+    def __init__(self, master, on_select, bg=None, covers=None):
         super().__init__(master, fg_color="transparent")
         self._on_select = on_select
+        self._covers = covers               # cover_cache.CoverCache hoặc None (không có ảnh bìa)
+        self._photos: OrderedDict = OrderedDict()  # (ref, cạnh px) → ImageTk.PhotoImage đã bo góc
+        self._cover_job = None
         self._bg_tuple = bg or C["card"]
         self._items: list[dict] = []        # {"path", "title", "meta"} theo thứ tự hiển thị
         self._index: dict[str, int] = {}
@@ -61,6 +82,8 @@ class SongList(ctk.CTkFrame):
         self._cv.bind("<B1-Motion>", self._on_drag)
         self._cv.bind("<ButtonRelease-1>", self._on_release)
         self._rebuild()
+        if self._covers is not None:
+            self._cover_job = self.after(COVER_POLL_MS, self._poll_covers)
 
     # ------------------------------------------------------------ public API
 
@@ -122,6 +145,7 @@ class SongList(ctk.CTkFrame):
         self._f_meta = tkfont.Font(family=FONT_FAMILY, size=-round(sc(12) * 1.25))
         self._f_tile = tkfont.Font(family=FONT_FAMILY, size=-round(sc(14) * 1.25), weight="bold")
         self._fit_cache.clear()
+        self._photos.clear()  # cỡ ô đổi theo DPI
         cv = self._cv
         cv.delete("all")
         cv.configure(bg=self._p["bg"])
@@ -295,6 +319,7 @@ class SongList(ctk.CTkFrame):
                 "bg": cv.create_polygon(0, 0, 0, 0, smooth=True, fill="", outline="", state="hidden"),
                 "tile": cv.create_polygon(0, 0, 0, 0, smooth=True, fill="", outline="", state="hidden"),
                 "letter": cv.create_text(0, 0, text="", state="hidden"),
+                "img": cv.create_image(0, 0, state="hidden"),
                 "title": cv.create_text(0, 0, anchor="w", text="", state="hidden"),
                 "meta": cv.create_text(0, 0, anchor="w", text="", state="hidden"),
             }
@@ -333,11 +358,19 @@ class SongList(ctk.CTkFrame):
                 cy = top + self._row_h / 2
                 tile_fill, tile_ink = (p["accent"], p["on_accent"]) if selected else self._tile_colors(it["title"])
                 ht = self._tile / 2
-                cv.coords(slot["tile"], *round_rect(tile_x + ht, cy, ht, ht, self._tile * 0.3))
-                cv.itemconfigure(slot["tile"], fill=tile_fill, state="normal")
-                cv.coords(slot["letter"], tile_x + ht, cy)
-                cv.itemconfigure(slot["letter"], text=self._initial(it["title"]), font=self._f_tile,
-                                 fill=tile_ink, state="normal")
+                photo = self._cover_photo(it.get("cover"))
+                if photo is not None:
+                    cv.coords(slot["img"], tile_x + ht, cy)
+                    cv.itemconfigure(slot["img"], image=photo, state="normal")
+                    cv.itemconfigure(slot["tile"], state="hidden")
+                    cv.itemconfigure(slot["letter"], state="hidden")
+                else:
+                    cv.itemconfigure(slot["img"], image="", state="hidden")
+                    cv.coords(slot["tile"], *round_rect(tile_x + ht, cy, ht, ht, self._tile * 0.3))
+                    cv.itemconfigure(slot["tile"], fill=tile_fill, state="normal")
+                    cv.coords(slot["letter"], tile_x + ht, cy)
+                    cv.itemconfigure(slot["letter"], text=self._initial(it["title"]), font=self._f_tile,
+                                     fill=tile_ink, state="normal")
                 f_title = self._f_title_b if selected else self._f_title
                 cv.coords(slot["title"], tx, top + self._row_h * 0.35)
                 cv.itemconfigure(slot["title"], text=self._fit(it["title"], f_title, text_w), font=f_title,
@@ -362,7 +395,42 @@ class SongList(ctk.CTkFrame):
             cv.coords(self._bar, *round_rect(w - bw * 1.3, top + length / 2, bw / 2, length / 2 - 2, bw / 2))
             cv.itemconfigure(self._bar, fill=color, state="normal")
 
+    # ------------------------------------------------------------ ảnh bìa
+
+    def _cover_photo(self, ref: str | None):
+        """PhotoImage bo góc của ảnh bìa (cache theo cỡ ô), None nếu chưa có ảnh."""
+        if not ref or self._covers is None:
+            return None
+        side = max(8, round(self._tile))
+        key = (ref, side)
+        photo = self._photos.get(key)
+        if photo is not None:
+            self._photos.move_to_end(key)
+            return photo
+        im = self._covers.image(ref)
+        if im is None:
+            return None
+        photo = ImageTk.PhotoImage(rounded(im, side, side * 0.3), master=self._cv)
+        self._photos[key] = photo
+        while len(self._photos) > PHOTO_ITEMS:
+            self._photos.popitem(last=False)
+        return photo
+
+    def _poll_covers(self):
+        self._cover_job = None
+        if not self.winfo_exists():
+            return
+        if self._covers.take_ready():
+            self._render()
+        self._cover_job = self.after(COVER_POLL_MS, self._poll_covers)
+
     def destroy(self):
+        if self._cover_job is not None:
+            try:
+                self.after_cancel(self._cover_job)
+            except Exception:
+                pass
+            self._cover_job = None
         if self._loop_id is not None:
             try:
                 self.after_cancel(self._loop_id)

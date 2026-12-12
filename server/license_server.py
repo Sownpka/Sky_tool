@@ -88,7 +88,8 @@ Chợ sheet (market.py — creator, bán sheet, thưởng xin sheet, tiền gi�
 Trang web cộng đồng (repo riêng sky_web/site — xem find_web_dir): GET /  và  /static/<file>.
 Ảnh trên web (media.py, phục vụ từ máy chủ này nên CSP vẫn img-src 'self'):
     GET /api/avatar/<tên>  → ảnh đại diện Google (tải lúc đăng nhập)    GET /api/cover/<id sheet>  → ảnh bìa tự tìm
-    Chưa có ảnh → 404 (web hiện ô chữ cái).
+    GET /api/cover-find?t=<tên bài>&a=<nghệ sĩ>  → ảnh bìa theo tên (bài trong máy của app, không có trên máy chủ)
+    Chưa có ảnh → 404 (web / app hiện ô chữ cái).
 Trang quản trị trên web (#/admin): POST /api/admin/... — xem web_admin.py (tài khoản trong data/web_admins.json
 + mã admin riêng, `admin.py web-admin-add`).
 """
@@ -107,7 +108,7 @@ import time
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from cryptography.hazmat.primitives import serialization
 
@@ -134,6 +135,7 @@ AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang a
 GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
 AVATARS_DIR = DATA_DIR / "avatars"  # ảnh đại diện Google, tải lúc đăng nhập (media.py)
 COVERS_DIR = DATA_DIR / "covers"
+COVER_FIND_MAX = 120  # ký tự tối đa của tên bài / nghệ sĩ khi tìm ảnh theo tên
 COVER_SWEEP = 30 * 60  # giây giữa 2 lần quét tìm sẵn ảnh bìa    # ảnh bìa bài hát máy chủ tự tìm (media.py)
 MAX_BODY = 4096
 MAX_IMAGE = 3 * 1024 * 1024  # ảnh sau khi giải base64; app đã thu nhỏ + nén JPEG trước khi gửi
@@ -197,6 +199,7 @@ RATE_WINDOW = 600  # giây
 RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/request_device": 5,
                "/auth/google": 30, "/api/auth/google": 30, "/api/auth/google-register": 10,
                "/api/auth/google-link": 10, "/api/avatar": 1200, "/api/cover": 1200,
+               "/api/cover-find": 300,  # tìm theo tên bất kỳ → gọi Deezer/iTunes: chặt hơn
                "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
                "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
                "/api/community/like": 120, "/api/community/liked": 120, "/api/community/report": 20,
@@ -445,6 +448,13 @@ class App:
             return None
         return self.covers.get(title, artist)  # có thể chờ tìm ảnh vài giây: ngoài khoá
 
+    def cover_find(self, query: str) -> tuple[bytes, str] | None:
+        """GET /api/cover-find?t=&a= → ảnh bìa theo tên bài (thư viện trong máy của app)."""
+        q = parse_qs(query, max_num_fields=4)
+        title = (q.get("t") or [""])[0].strip()[:COVER_FIND_MAX]
+        artist = (q.get("a") or [""])[0].strip()[:COVER_FIND_MAX]
+        return self.covers.get(title, artist) if title else None
+
     def handle(self, route: str, body: dict, ip: str = "", headers=None) -> dict:
         if route == "/api/pay/sepay":
             return self.sepay_webhook(body, headers)
@@ -580,7 +590,7 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 "Content-Disposition": content_disposition(filename), "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff"})
 
-        def _send_media(self, route: str):
+        def _send_media(self, route: str, query: str = ""):
             """Ảnh đại diện / ảnh bìa (media.py). Không có ảnh → 404, web hiện ô chữ cái."""
             kind, _, name = route[len("/api/"):].partition("/")
             if not limiter.allow(self._client_ip(), "/api/" + kind):
@@ -588,7 +598,10 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 return
             name = unquote(name)
             try:
-                hit = app.avatar(name) if kind == "avatar" else app.cover(name)
+                if kind == "cover-find":
+                    hit = app.cover_find(query)
+                else:
+                    hit = app.avatar(name) if kind == "avatar" else app.cover(name)
             except Exception as exc:
                 self.log_error("Lỗi ảnh %s: %r", route, exc)
                 hit = None
@@ -642,8 +655,8 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 self._send_web(route[len("/static/"):])
             elif route.startswith("/api/community/"):
                 self._community_get(route, query)
-            elif route.startswith(("/api/avatar/", "/api/cover/")):
-                self._send_media(route)
+            elif route.startswith(("/api/avatar/", "/api/cover/")) or route == "/api/cover-find":
+                self._send_media(route, query)
             elif route == "/health":
                 self._send(200, {"ok": True})
             elif route == "/api/update":
