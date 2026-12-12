@@ -286,7 +286,12 @@ class MediaHttpTest(unittest.TestCase):
         from urllib.parse import quote
         status, headers, raw = self.get("/api/cover-find?t=" + quote("Lạc Trôi piano") + "&a=")
         self.assertEqual((status, raw), (200, JPEG))
-        self.assertEqual(self.get("/api/cover-find?t=" + quote("Bài không tồn tại gì cả"))[0], 404)
+        status, headers, _ = self.get("/api/cover-find?t=" + quote("Bài không tồn tại gì cả"))
+        self.assertEqual((status, headers["X-Cover"]), (404, "none"))
+        self.app.covers.get = lambda t, a, wait=0: None  # máy chủ bận: chưa tìm xong
+        status, headers, _ = self.get("/api/cover-find?t=" + quote("Một bài mới tinh"))
+        self.assertEqual((status, headers["X-Cover"]), (404, "pending"))
+        del self.app.covers.get
         self.assertEqual(self.get("/api/cover-find")[0], 404)  # thiếu tên
         self.assertEqual(self.get("/api/cover-find?t=a")[0], 404)  # tên quá ngắn: không tìm
         self.assertEqual(self.get("/api/cover-find/x?t=" + quote("Lạc Trôi"))[0], 404)

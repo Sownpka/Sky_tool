@@ -446,14 +446,21 @@ class App:
                 title, artist = row["title"], row["artist"] or ""
         except LicenseError:
             return None
-        return self.covers.get(title, artist)  # có thể chờ tìm ảnh vài giây: ngoài khoá
+        return self._cover_of(title, artist)  # có thể chờ tìm ảnh vài giây: ngoài khoá
 
     def cover_find(self, query: str) -> tuple[bytes, str] | None:
         """GET /api/cover-find?t=&a= → ảnh bìa theo tên bài (thư viện trong máy của app)."""
         q = parse_qs(query, max_num_fields=4)
         title = (q.get("t") or [""])[0].strip()[:COVER_FIND_MAX]
         artist = (q.get("a") or [""])[0].strip()[:COVER_FIND_MAX]
-        return self.covers.get(title, artist) if title else None
+        return self._cover_of(title, artist) if title else None
+
+    def _cover_of(self, title: str, artist: str):
+        """(bytes, kiểu) nếu có ảnh; "pending" nếu chưa tìm xong (đang tìm / lỗi mạng sẽ tìm lại); None nếu không có."""
+        hit = self.covers.get(title, artist)
+        if hit:
+            return hit
+        return "pending" if media.searchable(title, artist) and self.covers.cached(title, artist) is None else None
 
     def handle(self, route: str, body: dict, ip: str = "", headers=None) -> dict:
         if route == "/api/pay/sepay":
@@ -605,10 +612,13 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
             except Exception as exc:
                 self.log_error("Lỗi ảnh %s: %r", route, exc)
                 hit = None
-            if hit is None:
-                # avatar: cache ngắn (người chưa đăng nhập Google lại); ảnh bìa: có thể đang tìm → không cache
-                self._send_raw(404, b"", "text/plain", {
-                    "Cache-Control": "public, max-age=600" if kind == "avatar" else "no-store"})
+            if not isinstance(hit, tuple):
+                # avatar: cache ngắn (người chưa đăng nhập Google lại); ảnh bìa: có thể đang tìm → không cache.
+                # X-Cover cho app biết nên hỏi lại sau ("pending") hay nhớ là không có ảnh ("none")
+                headers = {"Cache-Control": "public, max-age=600" if kind == "avatar" else "no-store"}
+                if kind != "avatar":
+                    headers["X-Cover"] = "pending" if hit == "pending" else "none"
+                self._send_raw(404, b"", "text/plain", headers)
                 return
             raw, ctype = hit
             self._send_raw(200, raw, ctype, {"Cache-Control": "public, max-age=86400",

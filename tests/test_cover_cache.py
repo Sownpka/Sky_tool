@@ -103,6 +103,34 @@ class CoverCacheTest(unittest.TestCase):
         c2 = self.cache(FakeServer({}))
         self.assertIsNone(c2.image(ref))  # "không có" lưu trên đĩa → không hỏi lại
 
+    def test_pending_keeps_asking_none_is_remembered(self):
+        ref = "/api/cover-find?t=Cupid"
+        server = FakeServer({ref: [(404, b"", "pending"), (404, b"", "pending"), (404, b"", "pending"),
+                                   (200, jpeg())]})
+        c = self.cache(server)
+        with mock.patch.object(cover_cache, "RECHECK", 0.0):
+            self.assertTrue(wait_for(lambda: c.image(ref) is not None))
+        self.assertEqual(len(server.calls), 4)
+        self.assertFalse(list(self.folder.glob("*.none")))
+        ref2 = "/api/cover-find?t=Nope"
+        server2 = FakeServer({ref2: [(404, b"", "none")]})
+        c2 = self.cache(server2)
+        c2.image(ref2)
+        self.assertTrue(wait_for(lambda: server2.calls and ref2 not in c2._queued))
+        self.assertTrue(list(self.folder.glob("*.none")))  # "none" ngay lần đầu → nhớ luôn
+        self.assertIsNone(c2.image(ref2))
+        self.assertEqual(len(server2.calls), 1)
+
+    def test_pending_backoff_grows(self):
+        ref = "/api/cover/9"
+        c = self.cache(FakeServer({ref: [(404, b"", "pending")]}))
+        delays = []
+        c._retry_later = lambda r, d: delays.append(d)
+        for _ in range(8):
+            c._fetch(ref)
+        self.assertEqual(delays[:3], [cover_cache.RECHECK, cover_cache.RECHECK * 2, cover_cache.RECHECK * 4])
+        self.assertEqual(delays[-1], cover_cache.RECHECK_MAX)
+
     def test_network_error_retries_later_without_caching(self):
         ref = "/api/cover/2"
         server = FakeServer({ref: [urllib.error.URLError("down"), (200, jpeg())]})

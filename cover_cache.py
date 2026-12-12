@@ -14,7 +14,8 @@ Máy chủ tìm ảnh trên Deezer / iTunes (server/media.py), app chỉ hỏi m
 
 Tải trên 1 luồng phụ; image() không bao giờ chặn (trừ lần đầu đọc ảnh đã lưu trên đĩa, vài ms).
 Lưu đệm trong thư mục covers cạnh app: có ảnh giữ IMG_TTL, "không có ảnh" giữ NONE_TTL.
-Máy chủ trả 404 cả khi "không có" lẫn khi "đang tìm, chưa xong" → 404 lần đầu thì hỏi lại 1 lần sau RECHECK giây.
+404 kèm X-Cover: "none" → không có ảnh (nhớ NONE_TTL); "pending" → máy chủ chưa tìm xong → hỏi lại sau RECHECK
+giây, mỗi lần chờ gấp đôi (tối đa RECHECK_MAX). Máy chủ cũ không gửi X-Cover → hỏi lại 1 lần rồi coi là không có.
 Lỗi mạng / máy chủ bận → không lưu gì, thử lại sau RETRY giây.
 """
 
@@ -34,6 +35,7 @@ COVERS_DIR = app_config.BASE_DIR / "covers"
 IMG_TTL = 30 * 86400
 NONE_TTL = 86400
 RECHECK = 20.0
+RECHECK_MAX = 600.0
 RETRY = 120.0
 TIMEOUT = 12           # máy chủ chờ tìm ảnh tối đa ~4 giây
 MAX_BYTES = 1_000_000
@@ -83,7 +85,7 @@ class CoverCache:
         self._mem: OrderedDict[str, object] = OrderedDict()   # ref → PIL.Image
         self._none: dict[str, float] = {}       # ref → hết hạn "không có ảnh" (time.time)
         self._retry: dict[str, float] = {}      # ref → được hỏi lại máy chủ lúc (time.monotonic)
-        self._seen404: set[str] = set()         # đã nhận 404 một lần (đợi hỏi lại)
+        self._seen404: dict[str, int] = {}      # ref → số lần máy chủ trả 404 "chưa xong"
         self._queue: deque[str] = deque()
         self._queued: set[str] = set()
         self._lock = threading.Lock()
@@ -173,14 +175,15 @@ class CoverCache:
                 self._worker.start()
         self._wake.set()
 
-    def _http_get(self, url: str) -> tuple[int, bytes]:
+    def _http_get(self, url: str) -> tuple[int, bytes, str]:
+        """(mã HTTP, byte ảnh, X-Cover)."""
         req = urllib.request.Request(url, headers={"User-Agent": f"SkyAutoPlayer/{app_config.APP_VERSION}",
                                                    "Accept": "image/*"})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-                return resp.status, resp.read(MAX_BYTES + 1)
+                return resp.status, resp.read(MAX_BYTES + 1), ""
         except urllib.error.HTTPError as exc:
-            return exc.code, b""
+            return exc.code, b"", (exc.headers.get("X-Cover") or "") if exc.headers else ""
 
     def _run(self):
         while True:
@@ -209,10 +212,11 @@ class CoverCache:
 
     def _fetch(self, ref: str):
         try:
-            status, raw = self._open(self.server_url + ref)
+            status, raw, *rest = self._open(self.server_url + ref)
         except (urllib.error.URLError, OSError, ValueError):
             self._retry_later(ref, RETRY)
             return
+        state = rest[0] if rest else ""
         if status == 200 and 0 < len(raw) <= MAX_BYTES:
             try:
                 im = _square(raw)
@@ -222,19 +226,22 @@ class CoverCache:
                 self._write(ref, "img", raw)
                 self._remember(ref, im)
                 with self._lock:
-                    self._seen404.discard(ref)
+                    self._seen404.pop(ref, None)
                     self._ready = True
                 return
         if status == 404:
             with self._lock:
-                first = ref not in self._seen404
-                self._seen404.add(ref)
-            if first:  # có thể máy chủ còn đang tìm → hỏi lại 1 lần
-                self._retry_later(ref, RECHECK)
+                tries = self._seen404.get(ref, 0)
+                pending = state == "pending" or (state != "none" and tries == 0)
+                if pending:
+                    self._seen404[ref] = tries + 1
+                else:
+                    self._seen404.pop(ref, None)
+            if pending:  # máy chủ còn đang tìm → hỏi lại, mỗi lần chờ lâu gấp đôi
+                self._retry_later(ref, min(RECHECK * 2 ** tries, RECHECK_MAX))
                 return
             self._write(ref, "none", b"")
             with self._lock:
-                self._seen404.discard(ref)
                 self._none[ref] = time.time() + NONE_TTL
             return
         self._retry_later(ref, RETRY)  # 429 / 5xx / ảnh quá lớn
