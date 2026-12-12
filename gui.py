@@ -203,9 +203,24 @@ class SkyAutoPlayerApp(ctk.CTk):
         self._load_library(select=self.settings.get("last_sheet") or None)
         self._note_version_change()
         if self._intro is not None:
-            self._intro.play(on_reveal=self.deiconify)
+            self._prepare_for_intro()
+            self._intro.play(on_reveal=lambda: self.attributes("-alpha", 1.0))
         else:
             self.deiconify()
+
+    def _prepare_for_intro(self):
+        """Làm hết việc nặng của lần hiện cửa sổ đầu tiên trong lúc intro còn đứng ở khung đầu, để lúc phát không khựng:
+        - CustomTkinter chỉnh thanh tiêu đề rồi update() → vẽ lại mọi widget (~1 giây). Bình thường việc này nằm trong
+          mainloop(), tức là ngay lúc intro bắt đầu chạy → gọi trước, rồi báo CTk là cửa sổ đã có (mainloop bỏ qua).
+        - Cửa sổ chính hiện sẵn nhưng trong suốt (Windows dựng + vẽ sẵn); tới lúc intro rời đi chỉ cần hiện rõ."""
+        try:
+            self._windows_set_titlebar_color(self._get_appearance_mode())
+        except Exception:  # CTk đổi tên hàm nội bộ → chỉ mất thanh tiêu đề tối, intro vẫn chạy
+            pass
+        self._window_exists = True
+        self.attributes("-alpha", 0.0)
+        self.deiconify()
+        self.update()
         self.bind_all("<Control-f>", self._focus_search, add="+")
         self.bind_all("<Control-F>", self._focus_search, add="+")
         self.after(POLL_MS, self._poll)

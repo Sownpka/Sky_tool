@@ -14,6 +14,7 @@ cho khung cần hiện (theo đồng hồ thật — máy chậm thì bỏ bớt
 """
 
 import ctypes
+import math
 import threading
 import time
 import tkinter as tk
@@ -27,8 +28,18 @@ EXIT_MS = 2700        # bắt đầu rời đi (cùng mốc với bản web)
 FADE_MS = 550         # mờ dần
 SKIP_FADE_MS = 300    # bấm bỏ qua → mờ nhanh hơn
 SKIP_SHOW_MS = 500    # nút «Bỏ qua» hiện sau
-TICK_MS = 15
+DECODE_AHEAD = 6      # giải mã trước tối đa bấy nhiêu khung (giải mã dồn 1 mạch giành CPU của luồng giao diện)
 MAX_WAIT_MS = 4000    # giải mã quá chậm → bỏ intro, không giữ người dùng lại
+
+
+def _timer_period(begin: bool):
+    """Bộ hẹn giờ Windows mặc định ~15.6 ms → after(15) thành ~31 ms, khung hình lệch nhịp. Trong lúc intro chạy
+    xin độ chính xác 1 ms (timeBeginPeriod), xong trả lại (timeEndPeriod)."""
+    try:
+        winmm = ctypes.windll.winmm
+        (winmm.timeBeginPeriod if begin else winmm.timeEndPeriod)(1)
+    except (AttributeError, OSError):
+        pass
 
 
 def animations_enabled() -> bool:
@@ -92,6 +103,7 @@ class Intro:
         self._fade = FADE_MS
         self._on_reveal = None
         self._revealed = False
+        self._timer = False
         self.done = False
         self.win.update()  # hiện ngay khung đầu trong lúc app dựng giao diện
 
@@ -102,6 +114,8 @@ class Intro:
         try:
             with Image.open(self._path) as src:
                 for i in range(1, self.count):
+                    while not self._stop and i > self._shown + DECODE_AHEAD:
+                        time.sleep(0.004)
                     if self._stop:
                         return
                     src.seek(i)
@@ -135,6 +149,8 @@ class Intro:
         self._on_reveal = on_reveal
         # giải mã từ lúc phát (không tranh CPU với lúc app dựng giao diện); nhanh gấp ~4 lần tốc độ phát
         threading.Thread(target=self._decode, name="intro-decode", daemon=True).start()
+        _timer_period(True)
+        self._timer = True
         self._start = time.perf_counter()
         self.win.focus_force()
         self._tick()
@@ -186,7 +202,13 @@ class Intro:
                 if p >= 1:
                     self.close()
                     return
-            self.win.after(TICK_MS, self._tick)
+            # Hẹn ngay sau mốc của khung KẾ TIẾP cần hiện (tính theo khung đang hiện, không theo giờ lúc vẽ xong:
+            # tick chạy sát mốc, vẽ xong đã lố sang mốc sau → hẹn theo giờ sẽ nhảy cóc 1 khung). Đang mờ dần thì
+            # vẫn cập nhật độ mờ đều tay.
+            delay = math.ceil((self._shown + 1) * 1000 / FPS + 1 - self._elapsed())
+            if now >= self._exit_at:
+                delay = min(delay, 16)
+            self.win.after(max(1, delay), self._tick)
         except tk.TclError:  # cửa sổ đã bị đóng
             self.close()
 
@@ -195,6 +217,9 @@ class Intro:
             return
         self.done = True
         self._stop = True
+        if self._timer:
+            self._timer = False
+            _timer_period(False)
         if not self._revealed:
             self._revealed = True
             if self._on_reveal:
