@@ -133,7 +133,8 @@ ADMINS_PATH = DATA_DIR / "web_admins.json"  # admin trang web + bản băm mã a
 AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang admin
 GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
 AVATARS_DIR = DATA_DIR / "avatars"  # ảnh đại diện Google, tải lúc đăng nhập (media.py)
-COVERS_DIR = DATA_DIR / "covers"    # ảnh bìa bài hát máy chủ tự tìm (media.py)
+COVERS_DIR = DATA_DIR / "covers"
+COVER_SWEEP = 30 * 60  # giây giữa 2 lần quét tìm sẵn ảnh bìa    # ảnh bìa bài hát máy chủ tự tìm (media.py)
 MAX_BODY = 4096
 MAX_IMAGE = 3 * 1024 * 1024  # ảnh sau khi giải base64; app đã thu nhỏ + nén JPEG trước khi gửi
 MAX_UPLOAD_BODY = MAX_IMAGE * 4 // 3 + 8192
@@ -740,8 +741,16 @@ def main():
     args = ap.parse_args()
 
     app = App(LicenseDB(DB_PATH), load_signing_key(), warm_covers=True)
-    threading.Thread(target=lambda: print(f"Tìm sẵn ảnh bìa: {app.warm_up_covers()} bài", flush=True),
-                     daemon=True).start()
+    def warm_loop():  # quét lại định kỳ: bài lỗi mạng lần trước (không ghi "không có") được tìm lại
+        while True:
+            try:
+                n = app.warm_up_covers()
+                if n:
+                    print(f"Tìm sẵn ảnh bìa: {n} bài", flush=True)
+            except Exception as e:  # lỗi DB tạm thời: lần quét sau thử lại
+                print(f"Tìm sẵn ảnh bìa lỗi: {e!r}", flush=True)
+            time.sleep(COVER_SWEEP)
+    threading.Thread(target=warm_loop, daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app, RateLimiter(), args.trust_proxy))
     print(f"Máy chủ license chạy tại http://{args.host}:{args.port} (dữ liệu: {DATA_DIR})")
     try:

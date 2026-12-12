@@ -41,7 +41,7 @@ NONE_TTL = 7 * 86400            # bài không tìm thấy ảnh: thử lại sau
 MIN_TITLE_MATCH = 0.72          # độ khớp tên bài tối thiểu để nhận ảnh
 PRIORITY_VIEW = 0               # có người đang chờ xem ảnh
 PRIORITY_PREFETCH = 1           # tìm sẵn chạy nền
-TIMEOUT = 8
+TIMEOUT = 5  # bình thường < 1 giây; mạng máy chủ đôi khi treo hẳn → bỏ sớm, lần quét sau tìm lại
 USER_AGENT = "SkySheets/1.0 (+cover lookup)"
 DEEZER_URL = "https://api.deezer.com/search?limit=10&q="
 ITUNES_URL = "https://itunes.apple.com/search?media=music&entity=song&limit=10&term="
