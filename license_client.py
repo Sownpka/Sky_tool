@@ -28,7 +28,9 @@ khẩu cũ một lần (google_link). Không còn đăng nhập bằng mật kh�
 
 Mã thiết bị = SHA-256 của MachineGuid Windows (đổi khi cài lại Windows → phải xin code mới).
 Trạng thái đăng nhập lưu ở %APPDATA%\\SkyAutoPlayer\\license.json (không nằm cạnh .exe, để chép
-thư mục app sang máy khác không mang theo phiên đăng nhập).
+thư mục app sang máy khác không mang theo phiên đăng nhập). Token phiên trong file được mã hoá bằng DPAPI của
+Windows (khoá gắn với tài khoản Windows đang dùng — "token_dpapi"): chép file sang máy / người dùng Windows khác
+không giải mã được → coi như chưa đăng nhập. File cũ còn token dạng chữ thường → lần đọc đầu tự ghi lại bản mã hoá.
 """
 
 import base64
@@ -43,6 +45,10 @@ import urllib.error
 import urllib.request
 import uuid
 import webbrowser
+try:
+    import ctypes
+except ImportError:  # pragma: no cover
+    ctypes = None
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -79,6 +85,55 @@ class LicenseError(Exception):
 
 
 _dev_override = app_config.dev_override  # biến môi trường SKY_* chỉ có tác dụng khi chạy source
+
+
+class _Blob(ctypes.Structure if ctypes else object):
+    _fields_ = [("cbData", ctypes.c_ulong), ("pbData", ctypes.POINTER(ctypes.c_char))] if ctypes else []
+
+
+_DPAPI_ENTROPY = b"SkyAutoPlayer/license-token/v1"
+_CRYPTPROTECT_UI_FORBIDDEN = 0x1
+
+
+def _dpapi(data: bytes, protect: bool) -> bytes | None:
+    """CryptProtectData / CryptUnprotectData (phạm vi người dùng Windows hiện tại). Lỗi / không phải Windows → None."""
+    if sys.platform != "win32" or ctypes is None:
+        return None
+    try:
+        crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+        buf = ctypes.create_string_buffer(data, len(data))
+        ent = ctypes.create_string_buffer(_DPAPI_ENTROPY, len(_DPAPI_ENTROPY))
+        src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        entropy = _Blob(len(_DPAPI_ENTROPY), ctypes.cast(ent, ctypes.POINTER(ctypes.c_char)))
+        out = _Blob()
+        fn = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
+        ok = fn(ctypes.byref(src), None, ctypes.byref(entropy), None, None, _CRYPTPROTECT_UI_FORBIDDEN,
+                ctypes.byref(out))
+        if not ok:
+            return None
+        try:
+            return ctypes.string_at(out.pbData, out.cbData)
+        finally:
+            kernel32.LocalFree(out.pbData)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def protect_token(token: str) -> str | None:
+    """Mã hoá token để ghi file (base64). None = máy không có DPAPI → nơi gọi ghi token chữ thường như trước."""
+    blob = _dpapi(token.encode("utf-8"), True) if token else None
+    return base64.b64encode(blob).decode("ascii") if blob else None
+
+
+def unprotect_token(value) -> str:
+    """Giải mã token đã lưu; sai máy / sai người dùng Windows / hỏng → "" (chưa đăng nhập)."""
+    if not isinstance(value, str) or not value:
+        return ""
+    try:
+        blob = _dpapi(base64.b64decode(value, validate=True), False)
+        return blob.decode("utf-8") if blob else ""
+    except (ValueError, UnicodeDecodeError):
+        return ""
 
 
 def _default_store() -> Path:
@@ -124,7 +179,10 @@ class LicenseClient:
         self.purchased = False
         # Creator đã xác minh → được bán sheet. Nhớ giá trị lần hỏi máy chủ gần nhất.
         self.creator = False
+        self._needs_resave = False
         self._load()
+        if self._needs_resave:
+            self._save()
 
     # ------------------------------------------------------------- trạng thái
 
@@ -206,7 +264,12 @@ class LicenseClient:
             return
         if isinstance(data, dict) and data.get("server") == self.server_url:
             self.username = str(data.get("username") or "")
-            self._token = str(data.get("token") or "")
+            if "token_dpapi" in data:
+                self._token = unprotect_token(data.get("token_dpapi"))
+            else:
+                self._token = str(data.get("token") or "")
+                if self._token and protect_token(self._token):
+                    self._needs_resave = True  # file cũ: token chữ thường → ghi lại bản mã hoá ngay
             self._lease = data.get("lease") if isinstance(data.get("lease"), dict) else None
             self.request = data.get("request") if isinstance(data.get("request"), dict) else None
             self.upgrade = data.get("upgrade") if isinstance(data.get("upgrade"), dict) else None
@@ -215,7 +278,9 @@ class LicenseClient:
             self.creator = bool(data.get("creator")) and bool(self._token)
 
     def _save(self):
-        data = {"server": self.server_url, "username": self.username, "token": self._token,
+        enc = protect_token(self._token) if self._token else None
+        data = {"server": self.server_url, "username": self.username,
+                **({"token_dpapi": enc} if enc else {"token": self._token}),
                 "lease": self._lease, "request": self.request, "upgrade": self.upgrade, "payment": self.payment,
                 "purchased": self.purchased, "creator": self.creator}
         try:
@@ -437,6 +502,22 @@ class LicenseClient:
                 self._post("/api/logout", {"token": token})
             except LicenseError:
                 pass  # đã xoá phiên ở máy này; máy chủ tự hết hạn phiên sau
+
+    def logout_all(self) -> int:
+        """«Đăng xuất mọi máy»: máy chủ xoá mọi phiên của tài khoản (cả máy này). Trả về số phiên đã xoá.
+        Phải gửi được lên máy chủ mới đăng xuất (mất mạng → báo lỗi, giữ phiên để người dùng thử lại);
+        phiên đã hết hạn sẵn → coi như xong, chỉ đăng xuất máy này."""
+        token = self._token
+        if not token:
+            raise LicenseError("not_logged_in")
+        try:
+            resp = self._post("/api/logout-all", {"token": token})
+        except LicenseError as exc:
+            if exc.code not in ("not_logged_in", "account_disabled"):
+                raise
+            resp = {}
+        self._clear()
+        return int(resp.get("sessions") or 0)
 
 
 def prepare_image(path) -> bytes:

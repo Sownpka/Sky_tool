@@ -162,7 +162,8 @@ license_client.py   → tài khoản phía app. Từ 2026-12-12: PHẢI đăng n
                        Mã nguồn công khai → khoá phía app chỉ là chặn giao diện, không phải bảo mật. Máy chủ trả phiếu
                        (lease) ký Ed25519 {tài khoản, mã thiết bị, exp}; app kiểm bằng LICENSE_PUBLIC_KEY trong
                        app_config → dùng offline tới khi phiếu hết hạn (3 ngày). Mã thiết bị = SHA-256 MachineGuid.
-                       Phiên lưu %APPDATA%/SkyAutoPlayer/license.json. Biến môi trường SKY_LICENSE_SERVER/_PUBKEY/_STORE
+                       Phiên lưu %APPDATA%/SkyAutoPlayer/license.json, token mã hoá DPAPI ("token_dpapi"; file cũ
+                       token chữ thường tự ghi lại). logout_all() = «Đăng xuất mọi máy» (/api/logout-all). Biến môi trường SKY_LICENSE_SERVER/_PUBKEY/_STORE
                        chỉ có tác dụng khi chạy source (test). Chỉ cho http:// với localhost.
                        Nâng cấp tài khoản: submit_upgrade(ảnh) → prepare_image (Pillow: xoay EXIF, cạnh dài ≤1800,
                        JPEG ≤2.5 MB) → /api/upgrade; resp["payment"] = thông tin chuyển khoản, resp["upgrade"] = trạng thái
@@ -201,6 +202,9 @@ server/             → máy chủ license chạy trên home server của chủ 
                        gửi từ app → máy mới mở khoá thẳng, không cần code; upgrades/upgrade-approve/upgrade-reject =
                        duyệt ảnh chuyển khoản nâng cấp vĩnh viễn, --id chống duyệt nhầm ảnh khi khách vừa gửi lại;
                        delete-user = xoá hẳn tài khoản + code/yêu cầu/ảnh khi khách xin xoá dữ liệu, PRIVACY.md hứa ≤72 giờ).
+                       Phiên: 30 ngày từ lúc đăng nhập / 14 ngày không dùng (license_db.SESSION_*, dùng là gia hạn).
+                       Rate limit: route cần token (ACCOUNT_ROUTES) tính theo tài khoản, IP nới × SHARED_IP_FACTOR;
+                       IP thật CHỈ từ CF-Connecting-IP (--trust-proxy), không tin X-Forwarded-For.
                        Log Docker giới hạn 3 × 5 MB (deploy/docker-compose-sky-license.yml) — chính sách dựa vào đó.
                        Thông tin nhận tiền: data/payment.json (mẫu payment.example.json), ảnh: data/payments/.
                        payments.py = thanh toán tự động: VietQR (bank_bin) + webhook POST /api/pay/sepay (header
@@ -333,3 +337,4 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-12 | Ảnh bìa bài hát trong Thư viện + Cộng đồng (máy chủ tự tìm trên Deezer / iTunes, API /api/cover-find theo tên bài), intro lúc mở app giống intro web | cover_cache/song_list/intro/gui/server media+license_server/installer/PRIVACY | Ô chữ cái đơn điệu; web đã có ảnh bìa + intro, app cần giống |
 | 2026-12-12 | Bắt buộc đăng nhập mới vào app (cả CLI); Convert / Sửa nốt mở cho mọi tài khoản cả app lẫn web (Convert / Studio / Kho sheet web: market.tools_unlocked = True); chỉ creator đã xác minh bán được sheet — app hiện trạng thái creator; sửa lỗi tắt intro thì _poll / kiểm tra tài khoản / cập nhật không chạy | license_client/gui/account_page/community_page/main/i18n/server market/PRIVACY/README, sky_web | Chủ app muốn app gắn tài khoản; công cụ cho mọi người, quyền bán dành cho creator |
 | 2026-12-12 | Trang «Ủng hộ» ở app + web: QR VietQR tĩnh + tài khoản nhận tiền lấy từ máy chủ (/api/donate), tiền nội dung «UNGHO SKY» ghi là ủng hộ | donate_page/gui/community_client/ui_common/i18n/server payments+license_db+license_server+admin/PRIVACY, sky_web market/app/docs | Chủ app muốn nhận ủng hộ |
+| 2026-12-14 | Rate limit theo tài khoản (IP nới ×10), phiên 30 ngày / 14 ngày không dùng + «Đăng xuất mọi máy» (app + web), token desktop mã hoá DPAPI, bỏ tin X-Forwarded-For | server license_db+license_server, license_client/account_page/i18n/PRIVACY, sky_web app/docs | Người dùng chung IP (CGNAT) bị chặn lẫn nhau; token 60 ngày lưu chữ thường; X-Forwarded-For giả được để lách giới hạn |

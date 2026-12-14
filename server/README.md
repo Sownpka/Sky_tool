@@ -153,7 +153,12 @@ gửi mật khẩu qua `http://` (trừ `localhost`):
   `cloudflared tunnel --url http://127.0.0.1:8787`, hoặc tạo tunnel cố định gắn với tên miền của bạn.
 - **Caddy** (nếu bạn mở port 443): `license.ten-mien.com { reverse_proxy 127.0.0.1:8787 }`
 
-Chỉ bật `--trust-proxy` khi chạy sau proxy, để giới hạn số lần thử theo IP thật của khách.
+Chỉ bật `--trust-proxy` khi chạy sau **Cloudflare**: máy chủ lấy IP thật từ header `CF-Connecting-IP` (Cloudflare
+ghi đè, khách không giả được). `X-Forwarded-For` KHÔNG được dùng (khách tự đặt được → lách giới hạn); thiếu
+`CF-Connecting-IP` thì dùng IP kết nối. Proxy khác (Caddy, nginx) → không bật cờ này.
+Giới hạn tần suất: route cần đăng nhập tính theo **tài khoản** (bảng `RATE_LIMITS`), theo IP được nới ×10
+(`SHARED_IP_FACTOR` — nhiều người dùng chung IP mạng di động); đăng nhập / kích hoạt code / tải file chỉ tính theo IP.
+Phiên đăng nhập hết hạn 30 ngày sau lúc đăng nhập hoặc 14 ngày không dùng; `/api/logout-all` = «Đăng xuất mọi máy».
 Kiểm tra máy chủ: `curl https://license.ten-mien.com/health` phải trả về `{"ok": true}`.
 
 Chạy nền bằng systemd (Linux), file `/etc/systemd/system/sky-license.service`:
@@ -255,7 +260,7 @@ hiện trên thanh điều hướng khi đang trong phiên admin. Các lớp b�
   vào, khởi động lại máy chủ là đăng xuất hết. Trình duyệt giữ phiên trong `sessionStorage` (đóng tab là mất),
   không lưu mã admin.
 - Nhập sai mã 5 lần trong 15 phút → tài khoản bị chặn vào trang admin 15 phút; thêm giới hạn 10 lần / 10 phút
-  theo IP. Đứng sau proxy thì chạy với `--trust-proxy` để giới hạn và kiểm IP theo IP thật của người dùng.
+  theo IP. Đứng sau Cloudflare thì chạy với `--trust-proxy` để giới hạn và kiểm IP theo IP thật của người dùng.
 - Mọi lần vào, nhập sai, thao tác ghi vào `data/admin_audit.log` (mỗi dòng 1 JSON: giờ, IP, tài khoản, việc, số #).
 
 ## Quyền riêng tư

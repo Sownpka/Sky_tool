@@ -40,7 +40,11 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{3,32}$")
 MAX_NOTE = 200
 MIN_PASSWORD = 6
 MAX_PASSWORD = 128
-SESSION_DAYS = 60
+# Phiên đăng nhập: hết hạn SESSION_DAYS ngày sau lúc đăng nhập (dù vẫn dùng), hoặc sớm hơn nếu bỏ không quá
+# SESSION_IDLE_DAYS ngày (mỗi lần dùng được gia hạn, ghi DB tối đa 1 lần / SESSION_RENEW_SECONDS)
+SESSION_DAYS = 30
+SESSION_IDLE_DAYS = 14
+SESSION_RENEW_SECONDS = 86400
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ I, O, 0, 1 cho khỏi đọc nhầm
 CODE_GROUPS = 4
 CODE_GROUP_LEN = 5
@@ -216,6 +220,13 @@ class LicenseDB:
         self._conn.executescript(SCHEMA)
         self._migrate_licenses_nullable_user()
         self._migrate_google()
+        self._clamp_sessions()
+
+    def _clamp_sessions(self):
+        """Phiên tạo trước khi rút hạn (60 ngày) → đưa về hạn mới. Chạy lại vô hại."""
+        now = int(time.time())
+        self._conn.execute("UPDATE sessions SET expires_at = MIN(expires_at, created_at + ?, ?)",
+                           (SESSION_DAYS * 86400, now + SESSION_IDLE_DAYS * 86400))
 
     def _migrate_google(self):
         """Đăng nhập bằng Google (google_auth.py): users.google_sub (mã tài khoản Google, duy nhất) + email.
@@ -372,24 +383,57 @@ class LicenseDB:
         now = int(time.time())
         c.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
         c.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                  (sha256(token), user_id, now, now + SESSION_DAYS * 86400))
+                  (sha256(token), user_id, now, now + SESSION_IDLE_DAYS * 86400))
         return token
 
     def logout(self, token: str) -> None:
         with self._tx() as c:
             c.execute("DELETE FROM sessions WHERE token_hash = ?", (sha256(token or ""),))
 
-    def user_for_token(self, token: str) -> sqlite3.Row:
+    def logout_all(self, token: str) -> int:
+        """«Đăng xuất mọi máy»: xoá mọi phiên của tài khoản đang giữ token (kể cả phiên này). Trả về số phiên đã xoá.
+        App ở máy khác bị đăng xuất ở lần hỏi máy chủ kế tiếp (≤ 30 phút, license_client.REFRESH_SECONDS)."""
+        user = self.user_for_token(token)
+        with self._tx() as c:
+            return c.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],)).rowcount
+
+    def _session_row(self, token) -> sqlite3.Row | None:
         if not isinstance(token, str) or not token:
-            raise LicenseError("not_logged_in", 401)
-        row = self._conn.execute(
-            "SELECT u.id, u.username, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id "
+            return None
+        return self._conn.execute(
+            "SELECT s.token_hash, s.created_at, s.expires_at, u.id, u.username, u.disabled "
+            "FROM sessions s JOIN users u ON u.id = s.user_id "
             "WHERE s.token_hash = ? AND s.expires_at > ?", (sha256(token), int(time.time()))).fetchone()
+
+    def session_user_id(self, token) -> int | None:
+        """Mã tài khoản của phiên còn hạn (không gia hạn, không báo lỗi) — để giới hạn tần suất theo tài khoản."""
+        row = self._session_row(token)
+        return row["id"] if row else None
+
+    def user_for_token(self, token: str) -> sqlite3.Row:
+        row = self._session_row(token)
         if not row:
             raise LicenseError("not_logged_in", 401)
         if row["disabled"]:
             raise LicenseError("account_disabled", 403)
+        self._renew_session(row)
         return row
+
+    def _renew_session(self, row) -> None:
+        """Phiên đang dùng → dời hạn bỏ không thêm SESSION_IDLE_DAYS (không quá SESSION_DAYS từ lúc đăng nhập).
+        Không chờ khoá: nơi gọi có thể đang giữ khoá DB (khoá không vào lại được) → bỏ qua, lần sau gia hạn."""
+        now = int(time.time())
+        new_exp = min(row["created_at"] + SESSION_DAYS * 86400, now + SESSION_IDLE_DAYS * 86400)
+        if new_exp <= row["expires_at"] or \
+                row["expires_at"] - now > SESSION_IDLE_DAYS * 86400 - SESSION_RENEW_SECONDS:
+            return  # không dời được nữa (chạm hạn 30 ngày), hoặc đã gia hạn trong ngày
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            self._conn.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at < ?",
+                               (new_exp, row["token_hash"], new_exp))
+        finally:
+            self._lock.release()
 
     # ---------------------------------------------------------------- code
 

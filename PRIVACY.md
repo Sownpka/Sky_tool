@@ -56,7 +56,7 @@ máy chủ. App hỏi máy chủ tài khoản có phải creator đã xác minh 
   trên một máy. Từ mã này không suy ra được tên máy, tên người dùng hay phần cứng. Giữ tới khi tài khoản bị xoá.
 - **Code mở khoá** — chỉ lưu dạng băm cùng 4 ký tự cuối, kèm thời điểm cấp, kích hoạt, thu hồi.
   Giữ tới khi tài khoản bị xoá.
-- **Phiên đăng nhập** — lưu dạng băm, hết hạn sau 60 ngày hoặc khi bạn đăng xuất.
+- **Phiên đăng nhập** — lưu dạng băm, hết hạn sau 30 ngày (hoặc 14 ngày không dùng), khi bạn đăng xuất, hoặc khi bạn bấm «Đăng xuất mọi máy».
 - **Ghi chú** bạn tự gõ khi bấm «Xin cấp lại cho máy này» hoặc khi gửi yêu cầu nâng cấp. Giữ tới khi tài
   khoản bị xoá.
 - **Ảnh chuyển khoản** khi bạn nâng cấp tài khoản — để đối chiếu thanh toán. Ảnh thường có tên chủ tài
@@ -175,7 +175,7 @@ mức ít nhất cần thiết.
 
 Gửi yêu cầu qua kênh liên hệ ở mục 1, kèm tên đăng nhập.
 
-**Tự xoá trên máy bạn:** đăng xuất sẽ xoá phiên đăng nhập trên máy. Gỡ app, rồi xoá thư mục
+**Tự xoá trên máy bạn:** đăng xuất sẽ xoá phiên đăng nhập trên máy (phiên lưu trên máy được mã hoá bằng DPAPI của Windows, chỉ tài khoản Windows của bạn đọc được). Gỡ app, rồi xoá thư mục
 `%APPDATA%\SkyAutoPlayer` nếu muốn xoá sạch.
 
 ### 8. Trẻ em
@@ -244,7 +244,7 @@ sheets).
   It does not reveal your PC name, user name or hardware. Kept until the account is deleted.
 - **Unlock codes** — stored only as a hash plus the last 4 characters, with when they were issued,
   activated and revoked. Kept until the account is deleted.
-- **Sign-in sessions** — stored as hashes; they expire after 60 days or when you sign out.
+- **Sign-in sessions** — stored as hashes; they expire after 30 days (or 14 days unused), when you sign out, or when you press “Sign out everywhere”.
 - **Notes** you type when you press “Request for this PC” or send an upgrade request. Kept until the
   account is deleted.
 - **Payment screenshot** when you upgrade — to check the payment. It usually shows the account holder's
@@ -368,7 +368,7 @@ data as needed.
 
 Send requests to the contact in section 1, with your username.
 
-**Removing data on your PC yourself:** signing out removes the session from your PC. Uninstall the app, then
+**Removing data on your PC yourself:** signing out removes the session from your PC (the stored session is encrypted with Windows DPAPI, readable only by your Windows account). Uninstall the app, then
 delete the `%APPDATA%\SkyAutoPlayer` folder to remove everything.
 
 ### 8. Children

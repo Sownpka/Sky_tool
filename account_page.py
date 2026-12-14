@@ -1,7 +1,8 @@
 """
 account_page.py
 ---------------
-Trang "Tài khoản": đăng nhập bằng Google (lần đầu: tạo tài khoản mới / gắn tài khoản cũ), đăng xuất.
+Trang "Tài khoản": đăng nhập bằng Google (lần đầu: tạo tài khoản mới / gắn tài khoản cũ), đăng xuất, «Đăng xuất mọi
+máy» (xoá mọi phiên của tài khoản trên máy chủ — khi nghi lộ phiên / dùng máy lạ quên đăng xuất).
 Phải đăng nhập mới dùng được app (gui._login_required: chưa đăng nhập thì chỉ còn trang này). Thẻ đã đăng nhập có
 dòng trạng thái creator: chỉ creator đã xác minh mới bán được sheet (đặt giá trên web). fmt_vnd / qr_image dùng chung với market_page (mua sheet trả phí).
 
@@ -11,6 +12,7 @@ Gọi máy chủ trong luồng phụ (license_client), kết quả đưa về lu
 import queue
 import threading
 import tkinter as tk
+from tkinter import messagebox
 from urllib.parse import urlsplit
 
 import customtkinter as ctk
@@ -265,7 +267,16 @@ class AccountPage(ctk.CTkFrame):
             row=0, column=1, sticky="w", padx=(10, 14), pady=(12, 0))
         self._contact_label(1, info, column=1, padx=(10, 14))
         info.grid_rowconfigure(2, minsize=12)
-        self._privacy_row(3)
+        sec = ctk.CTkFrame(self._card, fg_color="transparent")
+        sec.grid(row=3, column=0, columnspan=2, sticky="ew", padx=24, pady=(14, 0))
+        sec.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(sec, text=t("account_logout_all_hint"), font=font(12), text_color=C["muted"],
+                     wraplength=440, justify="left").grid(row=0, column=0, sticky="w", padx=(0, 12))
+        everywhere = self.app._ghost_button(sec, t("account_logout_all"), self._logout_all, "lock")
+        everywhere.grid(row=0, column=1, sticky="e")
+        if self._busy:
+            everywhere.configure(state="disabled")
+        self._privacy_row(4)
 
     def _contact_label(self, row, master=None, column=0, padx=24):
         if app_config.LICENSE_CONTACT:
@@ -378,3 +389,17 @@ class AccountPage(ctk.CTkFrame):
 
     def _logout(self):
         self._run(self.client.logout, lambda: None)
+
+    def _logout_all(self):
+        if self._busy or not messagebox.askyesno(t("account_logout_all"), t("account_logout_all_confirm"),
+                                                 icon="warning", parent=self.winfo_toplevel()):
+            return
+        done = {}
+
+        def fn():
+            done["n"] = self.client.logout_all()
+
+        def ok():
+            self._message = ("ok", t("account_logout_all_done", n=done.get("n", 0)))
+
+        self._run(fn, ok)

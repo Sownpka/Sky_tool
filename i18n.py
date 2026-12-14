@@ -444,6 +444,19 @@ STRINGS = {
     "account_working": ("Đang kết nối…", "Connecting…"),
     "account_signed_in": ("Đã đăng nhập: {name}", "Signed in as {name}"),
     "account_logout": ("Đăng xuất", "Sign out"),
+    "account_logout_all": ("Đăng xuất mọi máy", "Sign out everywhere"),
+    "account_logout_all_hint": (
+        "Quên đăng xuất ở máy khác hoặc nghi bị lộ phiên? Đăng xuất tài khoản khỏi mọi máy và trình duyệt, kể cả máy này.",
+        "Forgot to sign out somewhere, or worried your session leaked? Sign this account out of every device and "
+        "browser, including this one.",
+    ),
+    "account_logout_all_confirm": (
+        "Đăng xuất tài khoản khỏi mọi máy và trình duyệt (kể cả máy này)?\n\nApp trên máy khác sẽ bị đăng xuất trong vòng "
+        "30 phút. Bạn đăng nhập lại bằng Google như bình thường.",
+        "Sign this account out of every device and browser (including this one)?\n\nThe app on other computers is "
+        "signed out within 30 minutes. You can sign in again with Google as usual.",
+    ),
+    "account_logout_all_done": ("Đã đăng xuất {n} phiên trên mọi máy.", "Signed out {n} sessions everywhere."),
     "account_shared_web": (
         "Tài khoản dùng chung với trang web Sky Sheets ({site}): đăng nhập bằng cùng tài khoản Google ở cả app và "
         "web (đăng sheet, thích, bình luận, xin sheet).",

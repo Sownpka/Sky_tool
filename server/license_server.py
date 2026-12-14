@@ -34,6 +34,9 @@ lấy từ data/payment.json (xem server/README.md), null nếu chưa cấu hìn
 account_name, amount, content (= mã đơn riêng của tài khoản + máy, vd "SKYAB2C3D4E"), "qr" (chuỗi VietQR, ""
 nếu chưa đặt bank_bin) và "auto" (true = đã bật webhook SePay, tiền về là tự mở khoá — xem payments.py).
     /api/logout    {token}                               → {}
+    /api/logout-all {token}                              → {sessions: số phiên đã xoá}  («Đăng xuất mọi máy»,
+                   xoá cả phiên đang gửi)
+Phiên đăng nhập: hết hạn 30 ngày sau lúc đăng nhập, hoặc sau 14 ngày không dùng (license_db.SESSION_*).
 Từ 2026-12-11 app miễn phí (App.free_tools, mặc định bật): /api/status trả licensed + lease cho mọi tài khoản đã
 đăng nhập trên máy hợp lệ, /api/upgrade luôn trả already_unlocked. Phần code / nâng cấp còn lại cho test luồng cũ.
     /api/pay/sepay  webhook SePay (header "Authorization: Apikey <sepay_api_key>")  → {"success": true, result}
@@ -196,9 +199,13 @@ WEB_COUNTRY_TAG = b'<meta name="sky-country" content="">'
 COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
 IMAGE_TYPES = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"))
 
-# Giới hạn số lần thử (đăng nhập / đăng ký / kích hoạt) theo IP để chống dò mật khẩu, dò code
+# Giới hạn số lần gọi mỗi RATE_WINDOW giây. Route cần đăng nhập (ACCOUNT_ROUTES): con số dưới đây tính THEO TÀI
+# KHOẢN, còn theo IP được nới × SHARED_IP_FACTOR — nhiều người dùng chung 1 IP (mạng di động CGNAT, ký túc xá, quán
+# net) không chặn lẫn nhau. Route còn lại (đăng nhập, kích hoạt code, tải file, ảnh...) chỉ tính theo IP.
 RATE_WINDOW = 600  # giây
+SHARED_IP_FACTOR = 10
 RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/request_device": 5,
+               "/api/status": 240, "/api/logout": 60, "/api/logout-all": 10,
                "/auth/google": 30, "/api/auth/google": 30, "/api/auth/google-register": 10,
                "/api/auth/google-link": 10, "/api/avatar": 1200, "/api/cover": 1200,
                "/api/cover-find": 300,  # tìm theo tên bất kỳ → gọi Deezer/iTunes: chặt hơn
@@ -227,6 +234,13 @@ RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/
                    "upgrades", "upgrade-image", "upgrade-approve", "upgrade-reject", "upload", "creators",
                    "creator-decide", "market-orders", "market-paid", "market-resolve", "payouts", "payout",
                    "market-payments", "market-payment-resolve")}}
+# Route POST xác định người gọi bằng body["token"] (phiên đăng nhập). Không gồm: dò code / gửi yêu cầu (activate,
+# request_device, upgrade — giữ chặt theo IP), vào trang admin (/api/admin/login: dò mã admin) và webhook.
+ACCOUNT_ROUTES = frozenset(
+    r for r in RATE_LIMITS
+    if r in ("/api/status", "/api/logout", "/api/logout-all")
+    or r.startswith(("/api/market/", "/api/community/", "/api/admin/")) and r != "/api/admin/login"
+) - {"/api/community/get", "/api/community/file", "/api/community/comments"}  # 3 route GET công khai
 
 
 def load_signing_key(path: Path = KEY_PATH):
@@ -236,26 +250,39 @@ def load_signing_key(path: Path = KEY_PATH):
 
 
 class RateLimiter:
+    """Cửa sổ trượt RATE_WINDOW giây. `who` = IP, hoặc "u:<mã tài khoản>" khi giới hạn theo tài khoản."""
+
     def __init__(self):
         self._hits: dict[tuple[str, str], deque] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def allow(self, ip: str, route: str) -> bool:
+    def allow(self, who: str, route: str, factor: int = 1) -> bool:
         limit = RATE_LIMITS.get(route)
         if not limit:
             return True
+        limit *= factor
         now = time.monotonic()
         with self._lock:
-            q = self._hits[(ip, route)]
+            q = self._hits[(who, route)]
             while q and now - q[0] > RATE_WINDOW:
                 q.popleft()
             if len(q) >= limit:
                 return False
             q.append(now)
-            if len(self._hits) > 10000:  # dọn bớt IP cũ
-                for key in [k for k, v in self._hits.items() if not v]:
+            if len(self._hits) > 20000:  # dọn IP / tài khoản không gọi trong cả cửa sổ
+                for key in [k for k, v in self._hits.items() if not v or now - v[-1] > RATE_WINDOW]:
                     del self._hits[key]
             return True
+
+    def allow_ip(self, ip: str, route: str) -> bool:
+        """Giới hạn theo IP: route cần đăng nhập được nới (đã có giới hạn theo tài khoản phía sau)."""
+        return self.allow(ip, route, SHARED_IP_FACTOR if route in ACCOUNT_ROUTES else 1)
+
+    def allow_account(self, user_id: int | None, route: str) -> bool:
+        """Giới hạn theo tài khoản (token hợp lệ). Không có tài khoản → máy chủ sẽ trả not_logged_in, cho qua."""
+        if user_id is None or route not in ACCOUNT_ROUTES:
+            return True
+        return self.allow(f"u:{user_id}", route)
 
 
 class App:
@@ -513,6 +540,8 @@ class App:
         if route == "/api/logout":
             self.db.logout(body.get("token") or "")
             return {}
+        if route == "/api/logout-all":
+            return {"sessions": self.db.logout_all(body.get("token"))}
         raise LicenseError("not_found", 404)
 
 
@@ -532,10 +561,12 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
         sys_version = ""
 
         def _client_ip(self) -> str:
+            # Chỉ tin CF-Connecting-IP (Cloudflare ghi đè, khách không tự đặt được). KHÔNG dùng X-Forwarded-For: khách
+            # tự gửi header đó → mỗi yêu cầu 1 "IP" giả là lách hết giới hạn. Thiếu header → IP kết nối (cloudflared).
             if trust_proxy:
-                fwd = self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For", "")
-                if fwd:
-                    return fwd.split(",")[0].strip()
+                ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+                if ip and len(ip) <= 45:
+                    return ip
             return self.client_address[0]
 
         def _send(self, status: int, data: dict):
@@ -733,7 +764,7 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
             if length < 0 or length > limit:
                 self._send(413, {"ok": False, "error": too_large if length > 0 else "bad_request"})
                 return
-            if not limiter.allow(self._client_ip(), route):
+            if not limiter.allow_ip(self._client_ip(), route):
                 self._send(429, {"ok": False, "error": "rate_limited"})
                 return
             try:
@@ -742,6 +773,10 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                     raise ValueError
             except ValueError:
                 self._send(400, {"ok": False, "error": "bad_request"})
+                return
+            if route in ACCOUNT_ROUTES and app.db is not None and \
+                    not limiter.allow_account(app.db.session_user_id(body.get("token")), route):
+                self._send(429, {"ok": False, "error": "rate_limited"})
                 return
             try:
                 result = app.handle(route, body, self._client_ip(), self.headers)
@@ -772,7 +807,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1", help="địa chỉ nghe (mặc định 127.0.0.1, sau reverse proxy)")
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--trust-proxy", action="store_true",
-                    help="lấy IP thật từ X-Forwarded-For / CF-Connecting-IP (chỉ bật khi đứng sau proxy)")
+                    help="lấy IP thật từ header CF-Connecting-IP (chỉ bật khi đứng sau Cloudflare)")
     args = ap.parse_args()
 
     app = App(LicenseDB(DB_PATH), load_signing_key(), warm_covers=True)
