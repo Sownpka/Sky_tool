@@ -67,6 +67,20 @@ kèm QR VietQR tĩnh (không có số tiền, người ủng hộ tự nhập), 
 https, tối đa 5). Webhook thấy nội dung đó → giao dịch ghi `donation`, không vào danh sách cần xử lý;
 `python admin.py payments --all` để xem. Chưa có `account_number` thì trang báo chưa có thông tin ủng hộ.
 
+## Báo lỗi (bug_reports.py)
+
+Trang «Báo lỗi» của app và `#/report` trên web: mô tả + tối đa 5 ảnh / video, **không cần đăng nhập** (người không mở
+nổi app báo qua web). Xem tiện nhất ở trang **#/admin**, thẻ «Báo lỗi» (xem ảnh, phát video, đánh dấu đã xử lý, xoá);
+trên máy chủ thì `python admin.py bugs | bug-show <#> | bug-done <#> | bug-reopen <#> | bug-delete <#>`.
+
+- File đính kèm ở `data/bug_reports/` (tên do máy chủ đặt). Chỉ nhận đúng ảnh / video theo chữ ký đầu file: ảnh ≤ 10 MB,
+  video ≤ 90 MB (Cloudflare chặn yêu cầu > 100 MB), 150 MB / báo lỗi, 5 GB cho tất cả; ổ đĩa còn dưới 2 GB thì thôi
+  nhận file (mô tả vẫn nhận). Đổi các số này ở đầu `bug_reports.py` (app + web có bản sao, test so khớp với app).
+- Tự xoá 30 ngày sau khi đánh dấu đã xử lý, chậm nhất 180 ngày (máy chủ quét 30 phút/lần). Đổi thì sửa cả PRIVACY.md
+  (2 bản) và `sky_web/site/docs.js`.
+- File là của người lạ gửi: nên xem trên trang admin thay vì tải về mở bằng phần mềm khác. Đường dẫn xem file có chữ
+  ký, hạn 30 phút và chỉ mở được từ đúng IP của admin.
+
 ## Creator, bán sheet và thưởng xin sheet (market.py)
 
 Tiền đi qua **cùng tài khoản nhận tiền** trong `data/payment.json` (và cùng webhook SePay). Không thu phí: creator nhận
@@ -324,7 +338,7 @@ Triển khai theo mẫu các app khác trong `~/server` (file mẫu ở `server/
   trỏ `license.hxnos.com` (API của app) và `sky.hxnos.com` (trang web, `SKY_WEB_HOST`) vào cổng này.
 - Cập nhật code: chép lại các file `.py` vào `~/server/sky-license/app/`, rồi chạy
   `cd ~/server && docker compose -f docker-compose.yml -f sky-license/docker-compose-sky-license.yml up -d --build --no-deps sky-license`
-- Quản lý khách: `bash ~/server/sky-license/admin.sh users | requests | approve | reject | upgrades | upgrade-approve | upgrade-reject | payments | pay-assign | pay-resolve | issue <tài_khoản> --note "..." | revoke | history | disable | passwd | google-unlink | delete-user`
+- Quản lý khách: `bash ~/server/sky-license/admin.sh users | requests | approve | reject | upgrades | upgrade-approve | upgrade-reject | payments | pay-assign | pay-resolve | issue <tài_khoản> --note "..." | revoke | history | disable | passwd | google-unlink | delete-user | bugs | bug-show | bug-done | bug-delete`
 - Đăng nhập bằng Google: `~/server/sky-license/data/google_oauth.json` (`redirect_uri` =
   `https://sky.hxnos.com/auth/google/callback`).
 - Thông tin nhận tiền: `~/server/sky-license/data/payment.json`. Ảnh chuyển khoản: `~/server/sky-license/data/payments/`

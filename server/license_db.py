@@ -854,9 +854,10 @@ class LicenseDB:
         """
         Xoá hẳn tài khoản theo yêu cầu của khách (chính sách quyền riêng tư): tài khoản, phiên đăng nhập,
         code đã gắn, yêu cầu cấp lại, yêu cầu nâng cấp, đơn + giao dịch thanh toán, sheet đã đăng lên cộng đồng + lượt thích / báo cáo /
-        bình luận / chấm điểm
+        bình luận / chấm điểm, báo lỗi đã gửi khi đăng nhập
         (ON DELETE CASCADE). Trả về số dòng đã xoá theo
-        bảng và "images" = tên file ảnh chuyển khoản để nơi gọi xoá file trong payments/.
+        bảng, "images" = tên file ảnh chuyển khoản và "bug_files" = file đính kèm báo lỗi để nơi gọi xoá file
+        trong payments/ và bug_reports/.
         """
         user = self.find_user(username)
         if not user:
@@ -869,10 +870,13 @@ class LicenseDB:
                       if table in existing else 0
                       for table in ("sessions", "licenses", "device_requests", "upgrades", "pay_orders",
                                     "pay_transactions", "sheets", "sheet_likes", "sheet_reports", "sheet_comments",
-                                    "sheet_ratings", "creators", "creator_vault")}
+                                    "sheet_ratings", "creators", "creator_vault", "bug_reports")}
             images = [r["image"] for r in c.execute("SELECT image FROM upgrades WHERE user_id = ?", (uid,))]
+            bug_files = [r["name"] for r in c.execute(
+                "SELECT f.name FROM bug_files f JOIN bug_reports b ON b.id = f.report_id WHERE b.user_id = ?",
+                (uid,))] if "bug_files" in existing else []
             c.execute("DELETE FROM users WHERE id = ?", (uid,))
-        return {"username": user["username"], **counts, "images": images}
+        return {"username": user["username"], **counts, "images": images, "bug_files": bug_files}
 
     def set_password(self, username: str, password: str) -> None:
         user = self.find_user(username)

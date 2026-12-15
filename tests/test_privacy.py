@@ -52,8 +52,18 @@ class PrivacyPolicyTest(unittest.TestCase):
                      "song requests", "request votes", "creator page",
                      # chợ sheet (server/market.py)
                      "creator profile", "payout account", "marketplace orders", "sheet vault",
+                     # báo lỗi (server/bug_reports.py)
+                     "bug report content", "windows version",
                      "localstorage"):
             self.assertIn(word, en)
+
+    def test_bug_report_retention_matches_server(self):
+        sys.path.insert(0, str(ROOT / "server"))
+        import bug_reports
+        vi, en = privacy_dialog.load_policy("vi"), privacy_dialog.load_policy("en")
+        for days in (bug_reports.KEEP_DONE_DAYS, bug_reports.KEEP_DAYS):
+            self.assertIn(f"{days} ngày", vi)
+            self.assertIn(f"{days} days", en)
 
     def test_missing_file_returns_empty(self):
         orig = privacy_dialog.POLICY_FILE

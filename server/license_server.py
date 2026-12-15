@@ -95,6 +95,10 @@ Trang web cộng đồng (repo riêng sky_web/site — xem find_web_dir): GET / 
     GET /api/avatar/<tên>  → ảnh đại diện Google (tải lúc đăng nhập)    GET /api/cover/<id sheet>  → ảnh bìa tự tìm
     GET /api/cover-find?t=<tên bài>&a=<nghệ sĩ>  → ảnh bìa theo tên (bài trong máy của app, không có trên máy chủ)
     Chưa có ảnh → 404 (web / app hiện ô chữ cái).
+Báo lỗi (bug_reports.py — không cần đăng nhập):
+    POST /api/bug-report {description, contact, source, app_version, system, token?}  → {id, upload_key}
+    POST /api/bug-report/file   (thân = file ảnh / video; header X-Report-Id, X-Upload-Key, X-File-Name) → {files}
+    GET  /api/bug-file/<vé>     → ảnh / video đính kèm, chỉ trang admin có vé (hạn 30 phút, gắn IP)
 Trang quản trị trên web (#/admin): POST /api/admin/... — xem web_admin.py (tài khoản trong data/web_admins.json
 + mã admin riêng, `admin.py web-admin-add`).
 """
@@ -117,6 +121,7 @@ from urllib.parse import parse_qs, unquote
 
 from cryptography.hazmat.primitives import serialization
 
+import bug_reports
 import community
 import google_auth
 import media
@@ -140,9 +145,12 @@ AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang a
 GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
 AVATARS_DIR = DATA_DIR / "avatars"  # ảnh đại diện Google, tải lúc đăng nhập (media.py)
 COVERS_DIR = DATA_DIR / "covers"
+BUGS_DIR = DATA_DIR / "bug_reports"  # ảnh / video đính kèm báo lỗi (bug_reports.py, tự xoá khi hết hạn giữ)
 COVER_FIND_MAX = 120  # ký tự tối đa của tên bài / nghệ sĩ khi tìm ảnh theo tên
 COVER_SWEEP = 30 * 60  # giây giữa 2 lần quét tìm sẵn ảnh bìa    # ảnh bìa bài hát máy chủ tự tìm (media.py)
 MAX_BODY = 4096
+BUG_FILE_ROUTE = "/api/bug-report/file"  # thân nhị phân, đọc theo luồng (không qua json.loads)
+UPLOAD_STALL_SECONDS = 60  # đang tải file lên mà đứng im bấy lâu thì ngắt
 MAX_IMAGE = 3 * 1024 * 1024  # ảnh sau khi giải base64; app đã thu nhỏ + nén JPEG trước khi gửi
 MAX_UPLOAD_BODY = MAX_IMAGE * 4 // 3 + 8192
 # Route nhận body lớn → giới hạn riêng + mã lỗi khi vượt
@@ -150,6 +158,7 @@ BODY_LIMITS = {"/api/upgrade": (MAX_UPLOAD_BODY, "image_too_large"),
                "/api/community/upload": (community.MAX_BODY, "sheet_too_large"),
                "/api/admin/upload": (community.MAX_BODY, "sheet_too_large"),
                "/api/pay/sepay": (16384, "bad_request"),
+               "/api/bug-report": (32768, "request_too_large"),
                "/api/market/apply": (16384, "bad_request"),
                "/api/market/convert": (2_800_000, "file_too_large"),
                "/api/market/vault-save": (3_000_000, "sheet_too_large")}
@@ -211,6 +220,7 @@ RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/
                "/api/cover-find": 300,  # tìm theo tên bất kỳ → gọi Deezer/iTunes: chặt hơn
                "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
                "/api/donate": 120,
+               "/api/bug-report": 10, BUG_FILE_ROUTE: 40, "/api/bug-file": 1200,
                "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
                "/api/community/like": 120, "/api/community/liked": 120, "/api/community/report": 20,
                "/api/community/mine": 60, "/api/community/get": 600, "/api/community/file": 120,
@@ -233,7 +243,7 @@ RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/
                    "comment-delete", "requests", "request-delete", "devices", "device-approve", "device-reject",
                    "upgrades", "upgrade-image", "upgrade-approve", "upgrade-reject", "upload", "creators",
                    "creator-decide", "market-orders", "market-paid", "market-resolve", "payouts", "payout",
-                   "market-payments", "market-payment-resolve")}}
+                   "market-payments", "market-payment-resolve", "bug-reports", "bug-status", "bug-delete")}}
 # Route POST xác định người gọi bằng body["token"] (phiên đăng nhập). Không gồm: dò code / gửi yêu cầu (activate,
 # request_device, upgrade — giữ chặt theo IP), vào trang admin (/api/admin/login: dò mã admin) và webhook.
 ACCOUNT_ROUTES = frozenset(
@@ -293,7 +303,8 @@ class App:
                  releases_dir: Path = RELEASES_DIR, update_path: Path = UPDATE_PATH, omr_path: Path = OMR_PATH,
                  admins_path: Path = ADMINS_PATH, audit_path: Path = AUDIT_PATH,
                  google: google_auth.GoogleAuth | None = None, free_tools: bool = True,
-                 avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR, warm_covers: bool = False):
+                 avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR, warm_covers: bool = False,
+                 bugs_dir: Path = BUGS_DIR):
         self.db = db
         # Tìm sẵn ảnh bìa (bài mới đăng / sửa tên, và cả thư viện lúc khởi động — warm_up_covers). Chỉ main() bật:
         # test dựng App không gọi mạng ra ngoài
@@ -316,8 +327,9 @@ class App:
         self.market = market.MarketApi(db, self.community, self.payment_path) if db is not None else None
         if self.market is not None:
             self.community.market = self.market.store
+        self.bugs = bug_reports.BugReportStore(db, bugs_dir) if db is not None else None
         self.admin = (web_admin.AdminApi(db, self.community.store, admins_path, audit_path, self.payments_dir,
-                                         market_store=self.market.store)
+                                         market_store=self.market.store, bugs=self.bugs)
                       if db is not None else None)
 
     def payment_info(self, user_id: int, username: str, device_id: str) -> dict | None:
@@ -507,6 +519,10 @@ class App:
             if self.community is None:
                 raise LicenseError("not_found", 404)
             return self._cover_hint(self.community.post(route, body), route)
+        if route == "/api/bug-report":
+            if self.bugs is None:
+                raise LicenseError("not_found", 404)
+            return self.bugs.create(body)
         device_id = body.get("device_id") or ""
         if route in ("/api/register", "/api/login"):
             raise LicenseError("google_only", 410)  # chỉ còn đăng nhập bằng Google
@@ -553,6 +569,18 @@ def content_disposition(filename: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9_\-]", "", community.fold(stem if dot else name).replace(" ", "_")) or "sheet"
     ascii_name = f"{stem}.{ext}" if dot and re.fullmatch(r"[A-Za-z0-9]{1,10}", ext) else stem + ".json"
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+
+
+class _CountingReader:
+    """Đếm số byte thân yêu cầu đã đọc, để biết còn bao nhiêu phải đọc bỏ khi từ chối."""
+
+    def __init__(self, raw):
+        self.raw, self.count = raw, 0
+
+    def read(self, size: int) -> bytes:
+        data = self.raw.read(size)
+        self.count += len(data)
+        return data
 
 
 def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
@@ -722,6 +750,8 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                     self._send(404, {"ok": False, "error": "donate_unavailable"})
                 else:
                     self._send(200, {"ok": True, "donate": info})
+            elif route.startswith("/api/bug-file/"):
+                self._send_bug_file(route[len("/api/bug-file/"):])
             elif route.startswith("/download/"):
                 self._send_release(route[len("/download/"):])
             else:
@@ -754,12 +784,93 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                 except (BrokenPipeError, ConnectionResetError):
                     pass  # app huỷ tải / mất mạng giữa chừng
 
+        def _send_bug_file(self, ticket: str):
+            """Ảnh / video đính kèm báo lỗi cho trang admin. Có Range để tua video."""
+            if not limiter.allow(self._client_ip(), "/api/bug-file"):
+                self._send(429, {"ok": False, "error": "rate_limited"})
+                return
+            hit = app.bugs.open_ticket(ticket, self._client_ip()) if app.bugs is not None else None
+            try:
+                f = open(hit["path"], "rb") if hit else None
+            except OSError:
+                f = None
+            if f is None:
+                self._send(404, {"ok": False, "error": "not_found"})
+                return
+            with f:
+                size = os.fstat(f.fileno()).st_size
+                part = bug_reports.parse_range(self.headers.get("Range"), size)
+                start, end = part or (0, size - 1)
+                self.send_response(206 if part else 200)
+                self.send_header("Content-Type", hit["mime"])
+                self.send_header("Content-Length", str(end - start + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                if part:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Disposition", f'inline; filename="{hit["name"]}"')
+                # File do người lạ gửi: không cho trình duyệt đoán kiểu, không chạy gì, không lưu cache ở Cloudflare
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+                self.send_header("Cache-Control", "private, no-store")
+                self.end_headers()
+                f.seek(start)
+                left = end - start + 1
+                try:
+                    while left > 0:
+                        chunk = f.read(min(256 * 1024, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass  # trình duyệt tua chỗ khác / đóng trang
+
+        def _drain(self, length: int):
+            """Đọc bỏ phần thân còn lại: đóng kết nối khi khách đang gửi dở thì khách chỉ thấy «lỗi mạng», không thấy mã lỗi."""
+            left = min(length, bug_reports.MAX_VIDEO)
+            try:
+                while left > 0:
+                    chunk = self.rfile.read(min(256 * 1024, left))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:
+                pass
+
+        def _bug_file_upload(self, length: int):
+            self.connection.settimeout(UPLOAD_STALL_SECONDS)
+            body = _CountingReader(self.rfile)
+            try:
+                if app.bugs is None:
+                    raise LicenseError("not_found", 404)
+                if not limiter.allow(self._client_ip(), BUG_FILE_ROUTE):
+                    raise LicenseError("rate_limited", 429)
+                out = app.bugs.add_file(self.headers.get("X-Report-Id"), self.headers.get("X-Upload-Key"),
+                                        unquote(self.headers.get("X-File-Name") or ""), body, length)
+            except LicenseError as exc:
+                self._drain(length - body.count)
+                self._send(exc.status, {"ok": False, "error": exc.code})
+                return
+            except (TimeoutError, ConnectionError) as exc:
+                self.log_error("Tải file báo lỗi đứt giữa chừng: %r", exc)
+                self.close_connection = True
+                return
+            except Exception as exc:
+                self.log_error("Lỗi xử lý %s: %r", BUG_FILE_ROUTE, exc)
+                self._drain(length - body.count)
+                self._send(500, {"ok": False, "error": "server_error"})
+                return
+            self._send(200, {"ok": True, **out})
+
         def do_POST(self):
             route = self.path.split("?", 1)[0]
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
+            if route == BUG_FILE_ROUTE and length >= 0:
+                self._bug_file_upload(length)
+                return
             limit, too_large = BODY_LIMITS.get(route, (MAX_BODY, "request_too_large"))
             if length < 0 or length > limit:
                 self._send(413, {"ok": False, "error": too_large if length > 0 else "bad_request"})
@@ -794,6 +905,8 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
             text = fmt % args
             if self.path.startswith("/auth/google/"):
                 text = text.replace(self.path, self.path.split("?", 1)[0] + "?***")
+            elif self.path.startswith("/api/bug-file/"):
+                text = text.replace(self.path, "/api/bug-file/***")  # vé xem file đính kèm báo lỗi
             sys.stderr.write("[%s] %s %s\n" % (self.log_date_time_string(), self._client_ip(), text))
 
     return Handler
@@ -819,6 +932,12 @@ def main():
                     print(f"Tìm sẵn ảnh bìa: {n} bài", flush=True)
             except Exception as e:  # lỗi DB tạm thời: lần quét sau thử lại
                 print(f"Tìm sẵn ảnh bìa lỗi: {e!r}", flush=True)
+            try:
+                n = app.bugs.prune()
+                if n:
+                    print(f"Xoá báo lỗi hết hạn giữ: {n}", flush=True)
+            except Exception as e:
+                print(f"Dọn báo lỗi cũ lỗi: {e!r}", flush=True)
             time.sleep(COVER_SWEEP)
     threading.Thread(target=warm_loop, daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app, RateLimiter(), args.trust_proxy))

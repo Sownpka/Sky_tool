@@ -67,7 +67,8 @@ cover_cache.py      → ảnh bìa cho SongList (Thư viện + Cộng đồng): 
                        none → nhớ không có. Máy chủ tìm ảnh: server/media.py (Deezer → iTunes, đệm data/covers, tìm sẵn)
 intro.py            → intro lúc mở app: phát assets/intro.webp (dựng sẵn bằng installer/build_intro.py, cùng kịch bản
                        intro web) trong cửa sổ không viền rồi mờ dần. gui._prepare_for_intro làm trước lần vẽ lại toàn bộ
-                       của CTk (~1 s) + hiện cửa sổ chính trong suốt → intro không khựng. Bấm / Esc bỏ qua; settings
+                       của CTk (~1 s) + hiện cửa sổ chính trong suốt → intro không khựng. KHÔNG có intro vẫn phải gọi
+                       gui._prepare_first_show trước deiconify (không thì CTk mainloop ẩn luôn cửa sổ). Bấm / Esc bỏ qua; settings
                        show_intro (công tắc ở thanh bên); Windows tắt hiệu ứng hoạt hình thì bỏ qua
 song_search.py      → tìm bài Thư viện: bỏ dấu (đ→d), coi _-.() như khoảng trắng, bỏ qua khoảng trắng, từ theo
                        thứ tự bất kỳ, chữ cái đầu ("bdmt"), sai 1–2 chữ, gõ thiếu chữ; filter_rank() xếp bài khớp
@@ -191,6 +192,10 @@ donate_page.py      → trang «Ủng hộ» (app; web: #/donate trong sky_web/s
                        số tiền, nội dung "UNGHO SKY"; tuỳ chọn donate_message, donate_links [{name, url https}]). Webhook
                        SePay thấy nội dung đó → pay_transactions.result = "donation" (không vào danh sách cần xử lý).
                        Mở được khi chưa đăng nhập (gui.OPEN_PAGES). Thanh bên 9 mục: đừng tăng cỡ mục (vừa 960×690)
+bug_report.py / bug_report_page.py → trang «Báo lỗi» (app; web: #/report trong sky_web/site/bugs.js): mô tả + ≤5 ảnh / video +
+                       liên hệ, KHÔNG cần đăng nhập (gui.OPEN_PAGES). Lối vào ở góc dưới thanh bên cạnh logo, không phải mục
+                       thứ 10. Ảnh nén lại bằng license_client.prepare_image (bỏ EXIF), video gửi nguyên file theo luồng.
+                       Nội dung đang gõ giữ ở app._bug_draft. Đừng đặt hàm tên _label trong AutoScrollFrame (CTk dùng sẵn)
 account_page.py     → trang Tài khoản (đăng nhập Google / tạo / gắn tài khoản cũ, đăng xuất, dòng trạng thái creator);
                        cũng là màn chặn khi chưa đăng nhập; kiểm tra lại máy chủ
                        30 phút/lần. Giao diện nâng cấp / code / xin cấp lại đã gỡ (code client + máy chủ còn giữ).
@@ -212,6 +217,11 @@ server/             → máy chủ license chạy trên home server của chủ 
                        pay_transactions (UNIQUE provider+tx_id chống SePay gửi lại), record_payment khớp mã đơn trong
                        nội dung CK (bỏ ký tự lạ ngân hàng chèn) + đủ tiền → _grant_permanent (dùng chung với duyệt ảnh).
                        Không khớp / thiếu tiền / trả 2 lần → admin.py payments / pay-assign / pay-resolve; pay-test giả lập
+                       bug_reports.py = báo lỗi từ app / web: POST /api/bug-report (mô tả, JSON) → {id, upload_key} rồi
+                       /api/bug-report/file (thân nhị phân, đọc theo luồng, khoá ở header) vào data/bug_reports/; kiểm loại file
+                       bằng sniff(), giới hạn ở đầu file; tự xoá 30 ngày sau khi xử lý / 180 ngày (prune, chạy trong warm_loop).
+                       Trang admin xem file qua vé ký /api/bug-file/<vé> (30 phút, gắn IP, có Range để tua video).
+                       admin.py bugs / bug-show / bug-done / bug-reopen / bug-delete. Test: tests/test_bug_reports.py
                        releases.py + admin.py release --manifest/release-info/release-withdraw = phát hành bản cập nhật:
                        máy chủ KHÔNG ký, chỉ kiểm bản tin (ký sẵn) khớp file → data/releases/SkyAutoPlayer-Setup-<v>.exe
                        (giữ 2 bản) + data/update.json; GET /download/<tên>?sha=.. chỉ phục vụ tên đúng releases.FILE_RE
@@ -338,3 +348,5 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-12 | Bắt buộc đăng nhập mới vào app (cả CLI); Convert / Sửa nốt mở cho mọi tài khoản cả app lẫn web (Convert / Studio / Kho sheet web: market.tools_unlocked = True); chỉ creator đã xác minh bán được sheet — app hiện trạng thái creator; sửa lỗi tắt intro thì _poll / kiểm tra tài khoản / cập nhật không chạy | license_client/gui/account_page/community_page/main/i18n/server market/PRIVACY/README, sky_web | Chủ app muốn app gắn tài khoản; công cụ cho mọi người, quyền bán dành cho creator |
 | 2026-12-12 | Trang «Ủng hộ» ở app + web: QR VietQR tĩnh + tài khoản nhận tiền lấy từ máy chủ (/api/donate), tiền nội dung «UNGHO SKY» ghi là ủng hộ | donate_page/gui/community_client/ui_common/i18n/server payments+license_db+license_server+admin/PRIVACY, sky_web market/app/docs | Chủ app muốn nhận ủng hộ |
 | 2026-12-14 | Rate limit theo tài khoản (IP nới ×10), phiên 30 ngày / 14 ngày không dùng + «Đăng xuất mọi máy» (app + web), token desktop mã hoá DPAPI, bỏ tin X-Forwarded-For | server license_db+license_server, license_client/account_page/i18n/PRIVACY, sky_web app/docs | Người dùng chung IP (CGNAT) bị chặn lẫn nhau; token 60 ngày lưu chữ thường; X-Forwarded-For giả được để lách giới hạn |
+| 2026-12-15 | Trang «Báo lỗi» ở app + web: mô tả, ảnh, video, không cần đăng nhập; thẻ «Báo lỗi» ở trang quản trị + lệnh admin.py bugs | bug_report/bug_report_page/gui/i18n/ui_common/server bug_reports+license_server+web_admin+admin+license_db/PRIVACY, sky_web bugs/app/admin/docs | Khách gặp lỗi chưa có chỗ gửi ảnh, video (vd app không mở lên) |
+| 2026-12-15 | Sửa app mở lên không thấy cửa sổ khi không phát intro (Windows tắt hiệu ứng hoạt hình / tắt công tắc intro): luôn gọi _prepare_first_show trước deiconify đầu tiên | gui/tests test_intro | Người dùng Windows 10 mở app không lên, cài lại vẫn vậy (bản 1.0.19–1.0.21) |

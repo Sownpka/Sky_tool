@@ -229,7 +229,7 @@ class WebAdminTest(unittest.TestCase):
         self.store.admin_set_status(hidden, "hidden")
         o = self.call("overview", s)
         self.assertEqual((o["users"]["total"], o["sheets"]["public"], o["sheets"]["hidden"]), (1, 1, 1))
-        self.assertEqual(o["pending"], {"devices": 0, "upgrades": 0})
+        self.assertEqual(o["pending"], {"devices": 0, "upgrades": 0, "bugs": 0})
 
     def test_upgrades_and_devices(self):
         s = self.login()

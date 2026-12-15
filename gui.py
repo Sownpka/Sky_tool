@@ -36,6 +36,7 @@ import customtkinter as ctk
 import account_page
 import app_config
 import community_page
+import bug_report_page
 import donate_page
 import market_page
 import editor_page
@@ -81,7 +82,7 @@ MUSIC_FILE_PATTERN = "*.mid *.midi *.eop *.musicxml *.mxl *.xml *.pdf *.png *.jp
 COUNTDOWN_CHOICES = ["0s", "3s", "5s", "10s"]
 NEXT_SONG_GAP_MS = 1500  # «phát tiếp bài kế»: nghỉ giữa 2 bài
 RESIZE_SETTLE_MS = 110  # kéo dãn cửa sổ: dừng tay chừng này thì mới dàn lại giao diện
-OPEN_PAGES = ("account", "donate")  # mở được khi chưa đăng nhập (_login_required)
+OPEN_PAGES = ("account", "donate", "bugreport")  # mở được khi chưa đăng nhập (_login_required)
 SPEED_MIN, SPEED_MAX, SPEED_STEP = 0.5, 1.5, 0.05  # thanh trượt tốc độ + phím tắt chậm/nhanh hơn
 ROOT_CHOICES = [midi_converter.midi_to_note_name(n) for n in range(48, 72)]  # C3..B4
 
@@ -422,6 +423,7 @@ class SkyAutoPlayerApp(ctk.CTk):
             "import": self._build_import_page(self._pages_host),
             "account": account_scroll,
             "donate": donate_page.DonatePage(self._pages_host, self),
+            "bugreport": bug_report_page.BugReportPage(self._pages_host, self),
         }
         self._show_page(self._page)
 
@@ -537,11 +539,17 @@ class SkyAutoPlayerApp(ctk.CTk):
         studio = self._load_studio_logo()
         ctk.CTkLabel(bottom, text="" if studio else app_config.DEVELOPER, image=studio, font=font(13, "bold"),
                      text_color=C["text"], height=37 if studio else 22).grid(row=1, column=0, sticky="w")
+        # Báo lỗi + GitHub: 2 dòng chữ cạnh logo (không thêm mục thứ 10 vào thanh bên — đã vừa khít cửa sổ nhỏ nhất)
+        links = ctk.CTkFrame(bottom, fg_color="transparent")
+        links.grid(row=1, column=1, sticky="e")
+        specs = [(t("nav_bugreport"), lambda _e: self._show_page("bugreport"))]
         if app_config.REPO_URL:
-            link = ctk.CTkLabel(bottom, text="GitHub ↗", font=font(11, "bold"), height=18,
-                                text_color=C["accent"], cursor="hand2")
-            link.grid(row=1, column=1, sticky="e")
-            link.bind("<Button-1>", lambda _e: self._open_url(app_config.REPO_URL))
+            specs.append(("GitHub ↗", lambda _e: self._open_url(app_config.REPO_URL)))
+        for i, (text, action) in enumerate(specs):
+            link = ctk.CTkLabel(links, text=text, font=font(11, "bold"), height=18, text_color=C["accent"],
+                                cursor="hand2")
+            link.grid(row=i, column=0, sticky="e")
+            link.bind("<Button-1>", action)
 
     def _load_studio_logo(self):
         """Logo Fernxel (assets/fernxel-*.png, nền trong suốt) → CTkImage đổi theo giao diện sáng/tối."""
@@ -586,7 +594,7 @@ class SkyAutoPlayerApp(ctk.CTk):
             self._pages[shown].on_hide()  # rời trang tập chơi / sửa nốt / cộng đồng → dừng phiên tập, nghe thử
         self._page = page
         self._page_shown = page
-        if page in ("practice", "editor", "community", "market", "donate"):
+        if page in ("practice", "editor", "community", "market", "donate", "bugreport"):
             self._pages[page].on_show()
         for name, frame in self._pages.items():
             if name == page:

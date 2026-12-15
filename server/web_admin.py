@@ -36,6 +36,11 @@ API (POST, JSON; trừ login, mọi route cần {token, admin_token}):
     /api/admin/upgrade-approve {username, id, note}            → {device}
     /api/admin/upgrade-reject {username, id, reason}           → {}
     /api/admin/upload         {title, artist, description, category, content} → {sheet}
+Báo lỗi (bug_reports.py):
+    /api/admin/bug-reports    {status: open|done|"", page}     → {items: [{…, files: [{url, kind, mime, label, size}]}],
+                                                                 page, pages, total}
+    /api/admin/bug-status     {id, status: open|done}          → {}
+    /api/admin/bug-delete     {id}                             → {files}  (xoá cả ảnh / video đính kèm)
 Chợ sheet (market.py):
     /api/admin/creators       {status: pending|approved|rejected|revoked|""} → {items}  (hồ sơ creator)
     /api/admin/creator-decide {username, status: approved|rejected|revoked, reason} → {}
@@ -134,10 +139,11 @@ def _str(value, limit: int = 200) -> str:
 
 class AdminApi:
     def __init__(self, db: LicenseDB, store: community.CommunityStore, admins_path: Path, audit_path: Path,
-                 payments_dir: Path, clock=time.time, market_store=None):
+                 payments_dir: Path, clock=time.time, market_store=None, bugs=None):
         self.db = db
         self.store = store
         self.market = market_store
+        self.bugs = bugs
         self.admins_path = Path(admins_path)
         self.audit_path = Path(audit_path)
         self.payments_dir = Path(payments_dir)
@@ -249,7 +255,8 @@ class AdminApi:
                        "removed": by_status.get("removed", 0), "day": sheets["day"], "downloads": sheets["dl"]},
             "community": {"reported": reported, "comments": comments["n"], "comments_day": comments["day"],
                           "open_requests": open_requests},
-            "pending": {"devices": len(self.db.pending_requests()), "upgrades": len(self.db.pending_upgrades())},
+            "pending": {"devices": len(self.db.pending_requests()), "upgrades": len(self.db.pending_upgrades()),
+                        "bugs": self.bugs.open_count() if self.bugs is not None else 0},
             "market": self.market.overview() if self.market is not None else None,
         }
 
@@ -383,6 +390,8 @@ class AdminApi:
             db.reject_upgrade(username, _str(body.get("reason")), upgrade_id)
             self.audit(ip, who, "upgrade_reject", target=username, id=upgrade_id)
             return {}
+        if route.startswith("/api/admin/bug-") and self.bugs is not None:
+            return self._bugs(route[len("/api/admin/"):], body, ip, who)
         if route == "/api/admin/upload":
             sheet = s.upload(sess["user_id"], body.get("title"), body.get("artist"), body.get("description"),
                              body.get("content"), body.get("category"), limit=False)
@@ -390,6 +399,26 @@ class AdminApi:
             return {"sheet": sheet}
         if route.startswith("/api/admin/") and self.market is not None:
             return self._market(route[len("/api/admin/"):], body, ip, who)
+        raise LicenseError("not_found", 404)
+
+    def _bugs(self, name: str, body: dict, ip: str, who: str) -> dict:
+        if name == "bug-reports":
+            status = body.get("status")
+            out = self.bugs.listing(status if isinstance(status, str) else "open", body.get("page") or 1)
+            for item in out["items"]:
+                for f in item["files"]:
+                    del f["name"]
+                    f["url"] = "/api/bug-file/" + self.bugs.file_ticket(f["id"], ip)
+            return out
+        report_id = _int(body.get("id"))
+        if name == "bug-status":
+            self.bugs.set_status(report_id, body.get("status"))
+            self.audit(ip, who, "bug_status", id=report_id, status=body.get("status"))
+            return {}
+        if name == "bug-delete":
+            files = self.bugs.delete(report_id)
+            self.audit(ip, who, "bug_delete", id=report_id)
+            return {"files": files}
         raise LicenseError("not_found", 404)
 
     def _market(self, name: str, body: dict, ip: str, who: str) -> dict:

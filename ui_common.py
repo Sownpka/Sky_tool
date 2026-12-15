@@ -222,6 +222,8 @@ ICONS = {
     "download": ("E896", "E896"),
     "more": ("E712", "E712"),
     "market": ("E7BF", "E7BF"),
+    "bug": ("EBE8", "EBE8"),
+    "video": ("E714", "E714"),
 }
 
 _ICON_FONTS = (("SegoeIcons.ttf", 0), ("segmdl2.ttf", 1))

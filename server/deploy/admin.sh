@@ -5,6 +5,7 @@
 #   bash ~/server/sky-license/admin.sh issue <tài_khoản> --note "đổi máy"   # code cũ mất tác dụng
 #   bash ~/server/sky-license/admin.sh revoke|history|disable|enable|passwd <tài_khoản>
 #   bash ~/server/sky-license/admin.sh delete-user <tài_khoản>       # khách xin xoá dữ liệu (PRIVACY.md), hỏi xác nhận
+#   bash ~/server/sky-license/admin.sh bugs|bug-show <số>|bug-done <số>  # báo lỗi khách gửi (xem ảnh / video ở trang #/admin)
 #   bash ~/server/sky-license/admin.sh requests                      # khách xin cấp lại cho máy mới
 #   bash ~/server/sky-license/admin.sh approve|reject <tài_khoản>
 #   bash ~/server/sky-license/admin.sh upgrades                      # ảnh chuyển khoản nâng cấp đang chờ

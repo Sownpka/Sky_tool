@@ -6,11 +6,11 @@
 <!-- LANG:vi -->
 ## Tiếng Việt
 
-Cập nhật lần cuối: 12/12/2026
+Cập nhật lần cuối: 15/12/2026
 
 **Tóm tắt:** Sky Auto Player chạy trên máy của bạn. Bài nhạc, sheet và phím bạn gõ không bị gửi đi đâu.
 App chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản (để mở khoá Convert / Sửa nốt), khi dùng Thư viện
-cộng đồng (xem, tải, thích, chấm điểm, bình luận, đăng sheet) và khi kiểm tra bản cập nhật. Không quảng cáo, không theo dõi hành
+cộng đồng (xem, tải, thích, chấm điểm, bình luận, đăng sheet), khi bạn gửi báo lỗi và khi kiểm tra bản cập nhật. Không quảng cáo, không theo dõi hành
 vi, không bán dữ liệu.
 
 ### 1. Ai chịu trách nhiệm
@@ -126,6 +126,18 @@ không thấy địa chỉ IP của bạn), lưu ảnh tìm được theo tên b
 có thể nằm trong nhật ký truy cập (mục dưới). Ảnh tải về lưu trong thư mục covers cạnh app; xoá thư mục đó
 bất cứ lúc nào cũng được.
 
+**Khi bạn gửi báo lỗi** (trang «Báo lỗi» trong app hoặc trên web, không cần tài khoản). Chỉ gửi khi bạn bấm
+«Gửi báo lỗi», app không tự gửi.
+
+- **Nội dung báo lỗi**: mô tả, cách liên hệ (nếu bạn ghi), ảnh và video bạn đính kèm. Ảnh được nén lại và bỏ
+  thông tin ẩn (EXIF: vị trí, loại máy chụp) trước khi gửi, trừ ảnh GIF gửi từ web được giữ nguyên. **Video gửi
+  nguyên file**, có thể còn thông tin ẩn do máy quay ghi vào; hãy xem lại và che thông tin riêng tư trước khi gửi.
+- **Thông tin kèm theo**: từ app là phiên bản app và phiên bản Windows; từ web là tên trình duyệt và hệ điều hành.
+  Nếu bạn đang đăng nhập thì kèm tài khoản của bạn, để chúng tôi liên hệ lại.
+- Chỉ nhà phát triển xem, chỉ dùng để tìm và sửa lỗi. Tự xoá 30 ngày sau khi xử lý xong, chậm nhất 180 ngày kể
+  từ lúc gửi; xoá tài khoản thì báo lỗi gắn với tài khoản cũng bị xoá. Gửi khi chưa đăng nhập mà muốn xoá sớm thì
+  liên hệ theo mục 1, kèm số báo lỗi (#…).
+
 **Mỗi lần app kết nối máy chủ** (kể cả kiểm tra bản cập nhật hay tải gói đọc PDF khi chưa có tài khoản):
 
 - **Địa chỉ IP, thời gian, đường dẫn yêu cầu và phiên bản app.** Dùng để chống dò mật khẩu / spam (giới
@@ -168,7 +180,7 @@ mức ít nhất cần thiết.
 - **Xoá tài khoản**: chúng tôi xoá tài khoản, code, các yêu cầu, ảnh chuyển khoản, mã đơn và giao dịch thanh
   toán, sheet bạn đã đăng lên
   cộng đồng cùng lượt thích, báo cáo, bình luận, điểm chấm, lời xin sheet, phiếu +1, hồ sơ creator, tài khoản
-  nhận tiền, kho sheet của bạn (đơn chợ sheet được giữ ẩn danh để đối soát) chậm nhất 72 giờ sau khi xác minh bạn là chủ tài khoản. Bản sao lưu cũ tự hết theo chu kỳ sao lưu. Lưu ý: xoá tài khoản thì
+  nhận tiền, kho sheet, báo lỗi đã gửi của bạn (đơn chợ sheet được giữ ẩn danh để đối soát) chậm nhất 72 giờ sau khi xác minh bạn là chủ tài khoản. Bản sao lưu cũ tự hết theo chu kỳ sao lưu. Lưu ý: xoá tài khoản thì
   mất luôn quyền Convert / Sửa nốt đã mở khoá.
 - **Rút lại đồng ý**: đăng xuất / ngừng dùng tài khoản bất cứ lúc nào (khi đó app không mở được nữa, trang
   web vẫn xem và tải sheet được không cần tài khoản). Sheet đã đăng thì bạn tự sửa hoặc xoá được bất cứ lúc nào trên trang web («Bài của tôi»).
@@ -192,11 +204,12 @@ cập nhật app.
 <!-- LANG:en -->
 ## English
 
-Last updated: 12 December 2026
+Last updated: 15 December 2026
 
 **In short:** Sky Auto Player runs on your computer. Your music, sheets and keystrokes are not sent
 anywhere. The app only sends data to its server when you use an account (to unlock Convert / Edit notes),
-when you use the community library (browse, download, like, rate, comment, upload sheets) and when it checks for updates.
+when you use the community library (browse, download, like, rate, comment, upload sheets), when you send a bug
+report and when it checks for updates.
 No ads, no tracking, no selling data.
 
 ### 1. Who is responsible
@@ -317,6 +330,19 @@ the notes or the file. The server looks the title up on Deezer / iTunes (they do
 stores the picture it finds by title, not linked to you or any account. The title may appear in the access
 log (below). Downloaded pictures are kept in the covers folder next to the app; you can delete it at any time.
 
+**When you send a bug report** (the “Report a bug” page in the app or on the website, no account needed). It is sent
+only when you press “Send report”; the app never sends one by itself.
+
+- **Bug report content**: your description, contact details (if you give any), and the images and videos you attach.
+  Images are re-compressed and hidden metadata (EXIF: location, camera model) is removed before sending, except GIFs
+  sent from the website, which are kept as they are. **Videos are sent unchanged** and may contain hidden metadata
+  written by the recording device; check them and hide anything private first.
+- **Sent along with it**: from the app, the app version and Windows version; from the website, your browser and
+  operating system. If you are signed in, your account is included so we can get back to you.
+- Only the developer sees it, and only to find and fix problems. Deleted automatically 30 days after it is resolved,
+  and at most 180 days after you sent it; deleting your account also deletes the reports linked to it. To have a
+  report sent without signing in deleted sooner, use the contact in section 1 and give the report number (#…).
+
 **Every time the app contacts the server** (including update checks and downloading the PDF reader, even
 without an account):
 
@@ -360,7 +386,7 @@ data as needed.
 - **Delete your account**: we delete the account, codes, requests, payment screenshots, payment orders and
   transfers, the sheets you
   uploaded to the community and your likes, reports, comments, ratings, song requests, votes, creator profile,
-  payout account, sheet vault (marketplace orders are kept, unlinked, for accounting) within 72 hours of confirming you own the account. Old backups expire with the backup cycle. Deleting the account also
+  payout account, sheet vault, bug reports (marketplace orders are kept, unlinked, for accounting) within 72 hours of confirming you own the account. Old backups expire with the backup cycle. Deleting the account also
   removes the Convert / Edit notes unlock you paid for.
 - **Withdraw consent**: sign out / stop using the account at any time (the app then can't be opened; the
   website still lets you browse and download sheets without an account).

@@ -73,6 +73,12 @@ Công cụ của chủ app để quản lý tài khoản và code mở khoá (ch
     python admin.py community-requests [--limit 50]            yêu cầu bài mới nhất
     python admin.py community-request-delete <số yêu cầu>    xoá 1 yêu cầu bài (vi phạm, rác)
 
+    Báo lỗi khách gửi từ app / web (bug_reports.py; ảnh, video ở data/bug_reports/, xem tiện nhất trên trang admin):
+    python admin.py bugs [--status open|done|all]   liệt kê (mặc định: chưa xử lý)
+    python admin.py bug-show <số>              xem đủ mô tả, liên hệ, phiên bản, đường dẫn file đính kèm
+    python admin.py bug-done <số>              đánh dấu đã xử lý (30 ngày sau tự xoá); bug-reopen <số> để mở lại
+    python admin.py bug-delete <số>            xoá hẳn báo lỗi + file đính kèm
+
     Trang quản trị trên web (sky_web #/admin, web_admin.py) — cần CẢ đăng nhập tài khoản lẫn mã admin riêng:
     python admin.py web-admin-add <tài_khoản>    cho tài khoản vào trang admin; in mã admin (chỉ hiện 1 lần,
                                                máy chủ chỉ lưu bản băm). Chạy lại = đổi mã, mã cũ hết dùng được
@@ -95,13 +101,14 @@ import time
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import bug_reports
 import media
 import payments
 import releases
 import web_admin
 from community import CommunityStore
 from license_db import ORDER_PREFIX, LicenseDB, LicenseError
-from license_server import (ADMINS_PATH, AVATARS_DIR, DATA_DIR, DB_PATH, KEY_PATH, OMR_PATH, PAYMENT_PATH,
+from license_server import (ADMINS_PATH, AVATARS_DIR, BUGS_DIR, DATA_DIR, DB_PATH, KEY_PATH, OMR_PATH, PAYMENT_PATH,
                             PAYMENTS_DIR, RELEASES_DIR, UPDATE_PATH, load_signing_key)
 
 
@@ -314,7 +321,7 @@ def cmd_delete_user(args):
         raise LicenseError("no_such_user", 404)
     if not args.yes:
         print(f"Sẽ XOÁ HẲN tài khoản «{args.username}»: phiên đăng nhập, code, yêu cầu cấp lại, yêu cầu nâng cấp, "
-              "ảnh chuyển khoản và sheet đã đăng lên cộng đồng. Không khôi phục được.")
+              "ảnh chuyển khoản, báo lỗi đã gửi và sheet đã đăng lên cộng đồng. Không khôi phục được.")
         try:
             typed = input("Gõ lại tên tài khoản để xác nhận: ").strip()
         except EOFError:
@@ -325,6 +332,7 @@ def cmd_delete_user(args):
     uid = db.find_user(args.username)["id"]
     result = db.delete_user(args.username)
     media.AvatarStore(AVATARS_DIR).delete(uid)  # ảnh đại diện Google đã tải về
+    _bugs(db).remove_files(result["bug_files"])  # ảnh / video đính kèm báo lỗi
     removed = 0
     for name in result["images"]:
         path = PAYMENTS_DIR / name
@@ -338,8 +346,52 @@ def cmd_delete_user(args):
           f"{result['device_requests']} yêu cầu cấp lại, {result['upgrades']} yêu cầu nâng cấp, "
           f"{removed} ảnh chuyển khoản, {result['sheets']} sheet cộng đồng, "
           f"{result['sheet_likes']} lượt thích, {result['sheet_reports']} báo cáo, "
-          f"{result['sheet_comments']} bình luận, {result['sheet_ratings']} lượt chấm điểm.")
+          f"{result['sheet_comments']} bình luận, {result['sheet_ratings']} lượt chấm điểm, "
+          f"{result['bug_reports']} báo lỗi ({len(result['bug_files'])} file).")
     print("Lưu ý: bản sao lưu cũ của data/ vẫn còn dữ liệu này tới khi bản sao lưu đó bị xoá.")
+
+
+def _bugs(db: LicenseDB) -> bug_reports.BugReportStore:
+    return bug_reports.BugReportStore(db, BUGS_DIR)
+
+
+def cmd_bugs(args):
+    """Liệt kê báo lỗi, mới nhất trước."""
+    store = _bugs(LicenseDB(DB_PATH))
+    out = store.listing("" if args.status == "all" else args.status, args.page)
+    if not out["items"]:
+        print("Không có báo lỗi nào.")
+        return
+    for b in out["items"]:
+        first = b["description"].splitlines()[0][:90]
+        print(f"#{b['id']:<5} {fmt_ts(b['created_at'])}  lỗi {b['area']:<3} {b['app_version'] or '-':<8} "
+              f"{'đã xử lý' if b['status'] == 'done' else 'chờ':<8} {b['username'] or '(khách)':<20} "
+              f"{len(b['files'])} file  {first}")
+    print(f"Trang {out['page']}/{out['pages']}, tổng {out['total']}. Xem đủ: admin.py bug-show <số>")
+
+
+def cmd_bug_show(args):
+    store = _bugs(LicenseDB(DB_PATH))
+    b = store.get(args.id)
+    print(f"Báo lỗi #{b['id']} ({'đã xử lý' if b['status'] == 'done' else 'chờ xử lý'}) gửi {fmt_ts(b['created_at'])} "
+          f"từ {b['source']}, lỗi ở {b['area']}")
+    print(f"Tài khoản: {b['username'] or '(không đăng nhập)'}   Email: {b['email'] or '-'}   Liên hệ: {b['contact'] or '-'}")
+    print(f"Phiên bản app: {b['app_version'] or '-'}   Máy: {b['system'] or '-'}")
+    print("\n" + b["description"] + "\n")
+    for f in b["files"]:
+        print(f"  {f['kind']:<5} {f['size'] / 1048576:6.1f} MB  {store.dir / f['name']}  ({f['label'] or '-'})")
+
+
+def cmd_bug_status(status: str, message: str):
+    def run(args):
+        _bugs(LicenseDB(DB_PATH)).set_status(args.id, status)
+        print(message.format(id=args.id))
+    return run
+
+
+def cmd_bug_delete(args):
+    n = _bugs(LicenseDB(DB_PATH)).delete(args.id)
+    print(f"Đã xoá báo lỗi #{args.id} và {n} file đính kèm.")
 
 
 def cmd_web_admin_add(args):
@@ -540,6 +592,7 @@ ERRORS = {
     "no_such_user": "Không có tài khoản này.",
     "not_found": "Không có sheet cộng đồng nào với số này.",
     "no_such_comment": "Không có bình luận nào với số này.",
+    "no_such_bug": "Không có báo lỗi nào với số này.",
     "no_such_request": "Không có yêu cầu bài nào với số này.",
     "bad_password": "Mật khẩu phải dài 6–128 ký tự.",
     "no_such_code": "Không có code nào với id này.",
@@ -657,6 +710,17 @@ def main():
             ("community-hide", _community_status("hidden", "Đã ẩn sheet #{id}.")),
             ("community-remove", _community_status("removed", "Đã gỡ sheet #{id} (không đăng lại được).")),
             ("community-delete", cmd_community_delete)):
+        p = sub.add_parser(name)
+        p.add_argument("id", type=int)
+        p.set_defaults(func=func)
+    p = sub.add_parser("bugs")
+    p.add_argument("--status", choices=("open", "done", "all"), default="open")
+    p.add_argument("--page", type=int, default=1)
+    p.set_defaults(func=cmd_bugs)
+    for name, func in (("bug-show", cmd_bug_show),
+                       ("bug-done", cmd_bug_status("done", "Đã đánh dấu báo lỗi #{id} là đã xử lý.")),
+                       ("bug-reopen", cmd_bug_status("open", "Đã mở lại báo lỗi #{id}.")),
+                       ("bug-delete", cmd_bug_delete)):
         p = sub.add_parser(name)
         p.add_argument("id", type=int)
         p.set_defaults(func=func)
