@@ -74,7 +74,7 @@ nổi app báo qua web). Xem tiện nhất ở trang **#/admin**, thẻ «Báo l
 trên máy chủ thì `python admin.py bugs | bug-show <#> | bug-done <#> | bug-reopen <#> | bug-delete <#>`.
 
 - File đính kèm ở `data/bug_reports/` (tên do máy chủ đặt). Chỉ nhận đúng ảnh / video theo chữ ký đầu file: ảnh ≤ 10 MB,
-  video ≤ 90 MB (Cloudflare chặn yêu cầu > 100 MB), 150 MB / báo lỗi, 5 GB cho tất cả; ổ đĩa còn dưới 2 GB thì thôi
+  video ≤ 90 MB (Cloudflare chặn yêu cầu > 100 MB), 150 MB / báo lỗi, 2 GB cho tất cả; ổ đĩa còn dưới 4 GB thì thôi
   nhận file (mô tả vẫn nhận). Đổi các số này ở đầu `bug_reports.py` (app + web có bản sao, test so khớp với app).
 - Tự xoá 30 ngày sau khi đánh dấu đã xử lý, chậm nhất 180 ngày (máy chủ quét 30 phút/lần). Đổi thì sửa cả PRIVACY.md
   (2 bản) và `sky_web/site/docs.js`.
