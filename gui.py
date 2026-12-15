@@ -210,19 +210,27 @@ class SkyAutoPlayerApp(ctk.CTk):
             self._prepare_for_intro()
             self._intro.play(on_reveal=lambda: self.attributes("-alpha", 1.0))
         else:
+            self._prepare_first_show()
             self.deiconify()
         self._start_loops()
+
+    def _prepare_first_show(self):
+        """Chỉnh màu thanh tiêu đề rồi báo CTk là cửa sổ đã có — BẮT BUỘC trước deiconify() đầu tiên, có intro hay không.
+        Bình thường CTk làm việc này trong mainloop(): ẩn cửa sổ để đổi màu rồi hiện lại, nhưng đã gọi withdraw() trước
+        đó (lúc dựng giao diện) thì nó KHÔNG hiện lại → app chạy ngầm, không thấy cửa sổ nào (máy tắt hiệu ứng hoạt
+        hình của Windows hoặc tắt intro, bản 1.0.19–1.0.21)."""
+        try:
+            self._windows_set_titlebar_color(self._get_appearance_mode())
+        except Exception:  # CTk đổi tên hàm nội bộ → chỉ mất thanh tiêu đề tối, cửa sổ vẫn hiện
+            pass
+        self._window_exists = True
 
     def _prepare_for_intro(self):
         """Làm hết việc nặng của lần hiện cửa sổ đầu tiên trong lúc intro còn đứng ở khung đầu, để lúc phát không khựng:
         - CustomTkinter chỉnh thanh tiêu đề rồi update() → vẽ lại mọi widget (~1 giây). Bình thường việc này nằm trong
-          mainloop(), tức là ngay lúc intro bắt đầu chạy → gọi trước, rồi báo CTk là cửa sổ đã có (mainloop bỏ qua).
+          mainloop(), tức là ngay lúc intro bắt đầu chạy → gọi trước (_prepare_first_show).
         - Cửa sổ chính hiện sẵn nhưng trong suốt (Windows dựng + vẽ sẵn); tới lúc intro rời đi chỉ cần hiện rõ."""
-        try:
-            self._windows_set_titlebar_color(self._get_appearance_mode())
-        except Exception:  # CTk đổi tên hàm nội bộ → chỉ mất thanh tiêu đề tối, intro vẫn chạy
-            pass
-        self._window_exists = True
+        self._prepare_first_show()
         self.attributes("-alpha", 0.0)
         self.deiconify()
         self.update()
