@@ -59,6 +59,12 @@ Công cụ của chủ app để quản lý tài khoản và code mở khoá (ch
                                                tải gói này khi khách bấm «Cài công cụ đọc PDF»; publish_omr_pack.ps1
     python admin.py omr-info                   gói đọc ảnh / PDF đang phát hành
 
+    python admin.py sounds-release <gói.zip> --manifest <sounds.json>
+                                               phát hành gói tiếng nhạc cụ (sound_pack.py) — app tải khi khách chọn
+                                               «Tải thêm nhạc cụ»; publish_sound_pack.ps1 làm hộ
+    python admin.py sounds-info                gói tiếng đang phát hành
+    python admin.py sounds-withdraw            gỡ gói tiếng: xoá bản tin + file, link tải cũ cũng hết dùng
+
     Thư viện sheet cộng đồng (community.py):
     python admin.py community [--reported] [--status public|hidden|removed]
                                                liệt kê sheet (số #, người đăng, lượt thích / tải, số báo cáo)
@@ -109,7 +115,7 @@ import web_admin
 from community import CommunityStore
 from license_db import ORDER_PREFIX, LicenseDB, LicenseError
 from license_server import (ADMINS_PATH, AVATARS_DIR, BUGS_DIR, DATA_DIR, DB_PATH, KEY_PATH, OMR_PATH, PAYMENT_PATH,
-                            PAYMENTS_DIR, RELEASES_DIR, UPDATE_PATH, load_signing_key)
+                            PAYMENTS_DIR, RELEASES_DIR, SOUNDS_PATH, UPDATE_PATH, load_signing_key)
 
 
 def fmt_ts(ts) -> str:
@@ -491,11 +497,42 @@ def cmd_release_withdraw(_args):
     print("Đã ngừng phát hành bản cập nhật." if releases.withdraw(UPDATE_PATH) else "Không có bản nào đang phát hành.")
 
 
-def cmd_omr_release(args):
+def _read_manifest(path) -> dict:
     try:
-        manifest = json.loads(open(args.manifest, encoding="utf-8-sig").read())
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
     except (OSError, ValueError) as exc:
-        sys.exit(f"Không đọc được bản tin {args.manifest}: {exc}")
+        sys.exit(f"Không đọc được bản tin {path}: {exc}")
+
+
+def cmd_sounds_release(args):
+    try:
+        info = releases.publish_sounds(args.file, _read_manifest(args.manifest), RELEASES_DIR, SOUNDS_PATH)
+    except releases.ReleaseError as exc:
+        sys.exit(str(exc))
+    print(f"Đã phát hành gói tiếng nhạc cụ {info['v']} ({info['size'] / 1024 / 1024:.1f} MB, "
+          f"sha256 {info['sha256'][:16]}…). App tải gói này khi khách chọn «Tải thêm nhạc cụ».")
+
+
+def cmd_sounds_info(_args):
+    info = releases.current_info(SOUNDS_PATH)
+    if not info:
+        print("Chưa phát hành gói tiếng nhạc cụ nào.")
+        return
+    path = releases.release_file(RELEASES_DIR, releases.file_name_from_url(info.get("url")))
+    print(f"Gói:       {info.get('v')}   phát hành {fmt_ts(info.get('iat'))}")
+    print(f"File:      {info.get('url')}  ({int(info.get('size') or 0) / 1024 / 1024:.1f} MB)"
+          + ("" if path else "  ⚠ KHÔNG CÒN FILE"))
+    print(f"SHA-256:   {info.get('sha256')}")
+
+
+def cmd_sounds_withdraw(_args):
+    print("Đã gỡ gói tiếng nhạc cụ (bản tin + file)." if releases.withdraw_sounds(RELEASES_DIR, SOUNDS_PATH)
+          else "Không có gói tiếng nào đang phát hành.")
+
+
+def cmd_omr_release(args):
+    manifest = _read_manifest(args.manifest)
     try:
         info = releases.publish_omr(args.file, manifest, RELEASES_DIR, OMR_PATH)
     except releases.ReleaseError as exc:
@@ -686,6 +723,12 @@ def main():
     p.add_argument("--manifest", required=True, help="omr.json đã ký bằng installer/sign_update.py sign-omr")
     p.set_defaults(func=cmd_omr_release)
     sub.add_parser("omr-info").set_defaults(func=cmd_omr_info)
+    p = sub.add_parser("sounds-release")
+    p.add_argument("file", help="gói SkyAutoPlayer-Sounds-<v>.zip (python sound_pack.py ...)")
+    p.add_argument("--manifest", required=True, help="sounds.json đã ký bằng installer/sign_update.py sign-sounds")
+    p.set_defaults(func=cmd_sounds_release)
+    sub.add_parser("sounds-info").set_defaults(func=cmd_sounds_info)
+    sub.add_parser("sounds-withdraw").set_defaults(func=cmd_sounds_withdraw)
     p = sub.add_parser("delete-user")
     p.add_argument("username")
     p.add_argument("--yes", action="store_true", help="không hỏi xác nhận (dùng trong script)")

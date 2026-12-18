@@ -23,6 +23,11 @@ Gói đọc ảnh / PDF (OMR — installer/build_omr_pack.py): cùng cách làm,
 Gói OMR nặng (~260 MB) có thể nằm trên GitHub Releases của repo công khai thay vì máy chủ nhà: ký bản tin với
 url = link GitHub (sign_update.py sign-omr --url), máy chủ chỉ giữ bản tin (`admin.py omr-release --manifest`,
 không cần file). App vẫn kiểm chữ ký + kích thước + SHA-256 nên file trên GitHub bị tráo cũng không cài được.
+
+Gói tiếng nhạc cụ cho nghe thử (sound_pack.py): bản tin data/sounds.json có "t": "sounds", file
+SkyAutoPlayer-Sounds-<v>.zip (SOUNDS_FILE_RE), luôn để trên máy chủ này. Phát hành bằng
+`admin.py sounds-release <zip> --manifest <sounds.json đã ký>` (publish_sound_pack.ps1 làm hộ);
+`admin.py sounds-withdraw` gỡ cả bản tin lẫn file.
 """
 
 import base64
@@ -38,11 +43,13 @@ from urllib.parse import urlsplit
 VERSION_RE = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}$")
 FILE_RE = re.compile(r"^SkyAutoPlayer-Setup-\d{1,4}(\.\d{1,4}){1,3}\.exe$")
 OMR_FILE_RE = re.compile(r"^SkyAutoPlayer-OMR-\d{1,4}(\.\d{1,4}){1,3}\.zip$")
+SOUNDS_FILE_RE = re.compile(r"^SkyAutoPlayer-Sounds-\d{1,4}(\.\d{1,4}){1,3}\.zip$")
 # Link tải gói OMR trên GitHub Releases: https://github.com/<chủ>/<repo>/releases/download/<tag>/<tên gói>
 GITHUB_OMR_URL_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/"
                                r"[A-Za-z0-9][A-Za-z0-9_.+-]*/(SkyAutoPlayer-OMR-\d{1,4}(?:\.\d{1,4}){1,3}\.zip)$")
 MAX_SETUP_SIZE = 300 * 1024 * 1024
 MAX_OMR_SIZE = 1024 * 1024 * 1024
+MAX_SOUNDS_SIZE = 50 * 1024 * 1024
 MAX_NOTES = 4000
 KEEP_RELEASES = 2  # giữ bản mới + 1 bản trước (app đang tải dở bản trước vẫn tải xong được)
 
@@ -69,6 +76,10 @@ def omr_file_name(version: str) -> str:
     return f"SkyAutoPlayer-OMR-{version}.zip"
 
 
+def sounds_file_name(version: str) -> str:
+    return f"SkyAutoPlayer-Sounds-{version}.zip"
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -87,6 +98,12 @@ def make_update(update_key, version: str, url: str, sha256: str, size: int, note
 def make_omr(update_key, version: str, url: str, sha256: str, size: int) -> dict:
     """Bản tin gói đọc ảnh / PDF, ký bằng khoá cập nhật (máy build / test)."""
     return _signed(update_key, {"t": "omr", "v": version, "url": url, "sha256": sha256, "size": int(size),
+                                "iat": int(time.time())})
+
+
+def make_sounds(update_key, version: str, url: str, sha256: str, size: int) -> dict:
+    """Bản tin gói tiếng nhạc cụ, ký bằng khoá cập nhật (máy build / test)."""
+    return _signed(update_key, {"t": "sounds", "v": version, "url": url, "sha256": sha256, "size": int(size),
                                 "iat": int(time.time())})
 
 
@@ -123,8 +140,8 @@ def file_name_from_url(url: str) -> str:
 
 
 def release_file(releases_dir: Path, name: str) -> Path | None:
-    """File cài / gói OMR để tải về, chỉ khi tên đúng mẫu (chặn ../, đường dẫn tuyệt đối, file lạ)."""
-    if not (FILE_RE.match(name or "") or OMR_FILE_RE.match(name or "")):
+    """File cài / gói OMR / gói tiếng để tải về, chỉ khi tên đúng mẫu (chặn ../, đường dẫn tuyệt đối, file lạ)."""
+    if not any(pattern.match(name or "") for pattern in (FILE_RE, OMR_FILE_RE, SOUNDS_FILE_RE)):
         return None
     path = Path(releases_dir) / name
     return path if path.is_file() else None
@@ -152,6 +169,10 @@ def _check_omr_file(src: Path) -> int:
     return _check_file(src, b"PK\x03\x04", MAX_OMR_SIZE, "file zip")
 
 
+def _check_sounds_file(src: Path) -> int:
+    return _check_file(src, b"PK\x03\x04", MAX_SOUNDS_SIZE, "file zip")
+
+
 def _write_atomic(path: Path, text: str):
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -164,6 +185,10 @@ def download_url(version: str, digest: str) -> str:
 
 def omr_download_url(version: str, digest: str) -> str:
     return f"/download/{omr_file_name(version)}?sha={digest[:12]}"
+
+
+def sounds_download_url(version: str, digest: str) -> str:
+    return f"/download/{sounds_file_name(version)}?sha={digest[:12]}"
 
 
 def external_omr_url_ok(url, version: str) -> bool:
@@ -198,6 +223,16 @@ def sign_omr(update_key, src, version: str, url: str | None = None) -> dict:
     return make_omr(update_key, version, url or omr_download_url(version, digest), digest, size)
 
 
+def sign_sounds(update_key, src, version: str) -> dict:
+    """Bản tin đã ký cho gói tiếng nhạc cụ `src` (máy build)."""
+    if parse_version(version) is None:
+        raise ReleaseError("Phiên bản phải có dạng số, vd 1.0")
+    src = Path(src)
+    size = _check_sounds_file(src)
+    digest = sha256_file(src)
+    return make_sounds(update_key, version, sounds_download_url(version, digest), digest, size)
+
+
 def decode_manifest(manifest, kind: str = "update") -> dict:
     """Giải payload (KHÔNG kiểm chữ ký — máy chủ không giữ khoá cập nhật; app mới kiểm)."""
     try:
@@ -206,8 +241,8 @@ def decode_manifest(manifest, kind: str = "update") -> dict:
     except (KeyError, TypeError, ValueError):
         raise ReleaseError("File bản tin (update.json) hỏng.") from None
     if not isinstance(data, dict) or data.get("t") != kind:
-        raise ReleaseError("File bản tin không phải bản tin cập nhật." if kind == "update"
-                           else "File bản tin không phải bản tin gói đọc ảnh / PDF.")
+        what = {"update": "cập nhật", "omr": "gói đọc ảnh / PDF", "sounds": "gói tiếng nhạc cụ"}.get(kind, kind)
+        raise ReleaseError(f"File bản tin không phải bản tin {what}.")
     return data
 
 
@@ -262,23 +297,54 @@ def publish_omr(src, manifest: dict, releases_dir: Path, omr_path: Path) -> dict
     if src is None:
         raise ReleaseError("Thiếu file gói (bản tin trỏ tới máy chủ này, không phải GitHub).")
     src = Path(src)
-    size = _check_omr_file(src)
+    _check_pack(src, info, _check_omr_file(src), omr_download_url)
+    _store_pack(src, manifest, releases_dir, omr_path, omr_file_name(version), OMR_FILE_RE, "SkyAutoPlayer-OMR-")
+    return current_info(omr_path)
+
+
+def publish_sounds(src, manifest: dict, releases_dir: Path, sounds_path: Path) -> dict:
+    """Phát hành gói tiếng nhạc cụ `src` kèm bản tin đã ký `manifest` (ghi data/sounds.json)."""
+    info = decode_manifest(manifest, "sounds")
+    version = str(info.get("v") or "")
+    if parse_version(version) is None:
+        raise ReleaseError("Phiên bản trong bản tin không hợp lệ.")
+    src = Path(src)
+    _check_pack(src, info, _check_sounds_file(src), sounds_download_url)
+    _store_pack(src, manifest, releases_dir, sounds_path, sounds_file_name(version), SOUNDS_FILE_RE,
+                "SkyAutoPlayer-Sounds-")
+    return current_info(sounds_path)
+
+
+def withdraw_sounds(releases_dir: Path, sounds_path: Path) -> bool:
+    """Gỡ gói tiếng: app thôi thấy gói VÀ link tải cũ cũng hết dùng được (xoá mọi file gói tiếng)."""
+    found = withdraw(sounds_path)
+    releases_dir = Path(releases_dir)
+    for p in (releases_dir.iterdir() if releases_dir.is_dir() else ()):
+        if SOUNDS_FILE_RE.match(p.name):
+            p.unlink()
+            found = True
+    return found
+
+
+def _check_pack(src: Path, info: dict, size: int, url_of):
     digest = sha256_file(src)
     if info.get("sha256") != digest or info.get("size") != size:
         raise ReleaseError("Bản tin không khớp file gói (SHA-256 / kích thước) — ký lại cho đúng file.")
-    if info.get("url") != omr_download_url(version, digest):
+    if info.get("url") != url_of(str(info.get("v")), digest):
         raise ReleaseError("Đường dẫn tải trong bản tin không đúng mẫu.")
+
+
+def _store_pack(src: Path, manifest: dict, releases_dir: Path, manifest_path: Path, name: str, pattern, prefix: str):
+    """Chép gói vào releases/ rồi mới ghi bản tin; xoá các gói cùng loại quá cũ."""
     releases_dir = Path(releases_dir)
     releases_dir.mkdir(parents=True, exist_ok=True)
-    name = omr_file_name(version)
     dest = releases_dir / name
     if src.resolve() != dest.resolve():
         tmp = releases_dir / (name + ".part")
         shutil.copyfile(src, tmp)
         os.replace(tmp, dest)
-    _write_atomic(Path(omr_path), json.dumps({"payload": manifest["payload"], "sig": manifest["sig"]}, indent=2))
-    _prune(releases_dir, keep=name, pattern=OMR_FILE_RE, prefix="SkyAutoPlayer-OMR-")
-    return current_info(omr_path)
+    _write_atomic(Path(manifest_path), json.dumps({"payload": manifest["payload"], "sig": manifest["sig"]}, indent=2))
+    _prune(releases_dir, keep=name, pattern=pattern, prefix=prefix)
 
 
 def _prune(releases_dir: Path, keep: str, pattern=FILE_RE, prefix: str = "SkyAutoPlayer-Setup-"):

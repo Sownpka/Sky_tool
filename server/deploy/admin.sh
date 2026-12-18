@@ -21,6 +21,8 @@
 #   bash ~/server/sky-license/admin.sh omr-release /data/incoming/<gói>.zip --manifest /data/incoming/omr.json
 #   bash ~/server/sky-license/admin.sh omr-info                          # gói đọc ảnh / PDF đang phát hành
 #   (installer/publish_omr_pack.ps1 làm hộ: ký gói, chép lên, chạy omr-release)
+#   bash ~/server/sky-license/admin.sh sounds-info | sounds-withdraw     # gói tiếng nhạc cụ (withdraw = xoá hẳn khỏi máy chủ)
+#   (installer/publish_sound_pack.ps1 làm hộ: ký gói, chép lên, chạy sounds-release)
 set -euo pipefail
 if [ -t 0 ]; then TTY=-it; else TTY=-i; fi
 exec docker exec $TTY -e SKY_LICENSE_DATA=/data -e PYTHONIOENCODING=utf-8 -w /app sky-license python admin.py "$@"

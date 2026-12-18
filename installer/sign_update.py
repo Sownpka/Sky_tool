@@ -11,6 +11,8 @@ Ký bản tin cập nhật OFFLINE trên máy Windows build app (khoá cập nh�
                                     ký gói đọc ảnh / PDF (cùng khoá; bản tin "t": "omr")
         thêm --url https://github.com/<chủ>/<repo>/releases/download/<tag>/SkyAutoPlayer-OMR-<v>.zip
                                     khi gói để trên GitHub Releases thay vì máy chủ
+    python installer/sign_update.py sign-sounds dist/SkyAutoPlayer-Sounds.zip --version 1.0 --out sounds.json
+                                    ký gói tiếng nhạc cụ (cùng khoá; bản tin "t": "sounds")
 
 Khoá bí mật mặc định: %APPDATA%\\SkyAutoPlayer-release\\update_signing_key.pem (đổi bằng biến SKY_UPDATE_KEY).
 SAO LƯU KHOÁ NÀY. Mất khoá thì các bản đã cài không nhận được bản cập nhật nào nữa (phải cài tay bản mới có
@@ -135,6 +137,20 @@ def cmd_sign_omr(args):
           f"→ {args.out}")
 
 
+def cmd_sign_sounds(args):
+    key = load_key()
+    if public_b64(key) != config_key():
+        sys.exit("Khoá cập nhật không khớp app_config.UPDATE_PUBLIC_KEY → app sẽ từ chối bản tin.")
+    try:
+        manifest = releases.sign_sounds(key, args.pack, args.version)
+    except releases.ReleaseError as exc:
+        sys.exit(str(exc))
+    Path(args.out).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    info = releases.decode_manifest(manifest, "sounds")
+    print(f"Đã ký bản tin gói tiếng {info['v']} ({info['size'] / 1048576:.1f} MB, sha256 {info['sha256'][:16]}…) "
+          f"→ {args.out}")
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):  # console Windows (cp1252) không in được tiếng Việt
         if hasattr(stream, "reconfigure"):
@@ -157,6 +173,11 @@ def main():
     p.add_argument("--out", required=True, help="file bản tin đã ký (omr.json)")
     p.add_argument("--url", help="link tải gói trên GitHub Releases (bỏ trống = máy chủ license phục vụ file)")
     p.set_defaults(func=cmd_sign_omr)
+    p = sub.add_parser("sign-sounds", help="ký gói tiếng nhạc cụ (sound_pack.py)")
+    p.add_argument("pack", help="file .zip gói tiếng")
+    p.add_argument("--version", required=True, help="phiên bản gói, vd 1.0")
+    p.add_argument("--out", required=True, help="file bản tin đã ký (sounds.json)")
+    p.set_defaults(func=cmd_sign_sounds)
     args = ap.parse_args()
     args.func(args)
 

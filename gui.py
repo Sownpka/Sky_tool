@@ -52,6 +52,7 @@ import practice_page
 import score_importer
 import sky_importer
 import sky_window
+import sound_pack
 import song_search
 import trash
 import update_dialog
@@ -197,7 +198,10 @@ class SkyAutoPlayerApp(ctk.CTk):
         self._instrument = instrument.Instrument(str(self.settings.get("instrument") or ""))
         threading.Thread(target=self._instrument.prepare, daemon=True).start()  # chuẩn bị sẵn âm thanh
         # Nhạc cụ nghe thử: 1 biến dùng chung cho ô chọn ở Thư viện và Tập chơi (giá trị = tên hiển thị)
-        self._instrument_labels = {name: t("inst_" + name) for name in instrument.INSTRUMENT_IDS}
+        self._instrument_labels = {name: t("inst_" + name) for name in instrument.available_instruments()}
+        self._instrument_menus: list = []
+        self._sounds_btn = None             # nút «Tải thêm nhạc cụ» ở khung phát (ẩn khi đã đủ tiếng)
+        self._sounds_progress: int | None = None  # % đang tải gói tiếng, None = không tải
         self.v_instrument = tk.StringVar(value=self._instrument_labels[self._instrument.name])
         self._keys_down: dict[int, str] = {}  # keycode → phím lưới đang giữ (bỏ qua auto-repeat)
         self.bind_all("<KeyPress>", self._on_keypress, add="+")
@@ -321,23 +325,123 @@ class SkyAutoPlayerApp(ctk.CTk):
     def _instrument_menu(self, master, width: int = 170, bg: str = "card"):
         """Ô chọn nhạc cụ nghe thử. Chọn xong: nạp tiếng ở thread phụ, không đang phát thì gõ thử nốt Đô."""
         def chosen(label: str):
-            name = next((k for k, v in self._instrument_labels.items() if v == label), None)
-            if name is None:
+            if label in (t("pack_add"), t("pack_get")):
+                self.v_instrument.set(self._instrument_labels[self._instrument.name])
+                self._add_sound_pack() if label == t("pack_add") else self._download_sounds()
                 return
-            inst = self._instrument
+            name = next((k for k, v in self._instrument_labels.items() if v == label), None)
+            if name is not None:
+                self._use_instrument(name)
 
-            def load():
-                inst.set_instrument(name)
-                if inst.prepare() and not self._playing:
-                    inst.play_key(instrument.DEFAULT_KEY_LAYOUT[0])
-            threading.Thread(target=load, daemon=True).start()
-
-        return ctk.CTkOptionMenu(
-            master, values=list(self._instrument_labels.values()), variable=self.v_instrument, command=chosen,
+        menu = ctk.CTkOptionMenu(
+            master, values=self._instrument_values(), variable=self.v_instrument, command=chosen,
             width=width, height=28, corner_radius=8, font=font(12, "bold"), dropdown_font=font(12),
             fg_color=C[bg], button_color=C[bg], button_hover_color=C["border"], text_color=C["text"],
             dropdown_fg_color=C["card"], dropdown_text_color=C["text"], dropdown_hover_color=C["card2"],
             dynamic_resizing=False)
+        self._instrument_menus = [m for m in self._instrument_menus if m.winfo_exists()] + [menu]
+        return menu
+
+    def _instrument_values(self) -> list:
+        get = [t("pack_get")] if sound_pack.missing_instruments() else []
+        return [*self._instrument_labels.values(), *get, t("pack_add")]
+
+    def _use_instrument(self, name: str):
+        inst = self._instrument
+
+        def load():
+            inst.set_instrument(name)
+            if inst.prepare() and not self._playing:
+                inst.play_key(instrument.DEFAULT_KEY_LAYOUT[0])
+        threading.Thread(target=load, daemon=True).start()
+
+    def _add_sound_pack(self):
+        """Mục cuối của ô chọn nhạc cụ: cài gói tiếng .zip (sound_pack) rồi dùng luôn nhạc cụ đầu tiên trong gói."""
+        path = filedialog.askopenfilename(parent=self, title=t("pack_pick"),
+                                          filetypes=[(t("pack_files"), "*.zip")])
+        if not path:
+            return
+        try:
+            names = sound_pack.install_pack(path)
+        except sound_pack.SoundPackError as exc:
+            messagebox.showerror(t("error"), t("pack_err_" + exc.code))
+            return
+        self._sounds_installed(names)
+        messagebox.showinfo(t("pack_files"), t("pack_done", n=len(names), names=", ".join(t("inst_" + n) for n in names)))
+
+    def _sounds_installed(self, names: list):
+        """Vừa cài gói tiếng: làm mới các ô chọn nhạc cụ, đang dùng tiếng tổng hợp (và không phát) thì đổi sang tiếng mới."""
+        self._instrument.forget_samples()
+        self._instrument_labels = {name: t("inst_" + name) for name in instrument.available_instruments()}
+        for menu in self._instrument_menus:
+            if menu.winfo_exists():
+                menu.configure(values=self._instrument_values())
+        current = self._instrument.name
+        if current == "synth" and not self._playing:
+            current = names[0]
+        self.v_instrument.set(self._instrument_labels[current])
+        if current != "synth":
+            self._use_instrument(current)
+        self._sync_sounds_btn()
+
+    def _download_sounds(self):
+        """«Tải thêm nhạc cụ»: lấy gói tiếng từ máy chủ ở thread phụ, % hiện ngay trên nút và ô chọn nhạc cụ."""
+        if self._sounds_progress is not None:
+            return
+        self._show_sounds_progress(0)
+
+        def run():
+            last = [0]
+
+            def progress(done, total):
+                pct = int(done * 100 / total) if total else 100
+                if pct != last[0]:
+                    last[0] = pct
+                    self._queue.put(("sounds_progress", pct, None))
+
+            try:
+                self._queue.put(("sounds_done", sound_pack.SoundPack().fetch(progress), None))
+            except sound_pack.SoundPackError as exc:
+                self._queue.put(("sounds_fail", "pack_err_" + exc.code, None))
+            except updater.UpdateError as exc:
+                self._queue.put(("sounds_fail", {
+                    "network": "pack_err_network", "insecure_url": "pack_err_network", "no_pack": "pack_err_none",
+                    "not_configured": "pack_err_none", "disk_full": "pack_err_write"}.get(exc.code, "pack_err_download"),
+                    None))
+            except Exception:  # không để luồng chết im lặng → nút kẹt ở «Đang tải»
+                self._queue.put(("sounds_fail", "pack_err_write", None))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _show_sounds_progress(self, pct: int):
+        self._sounds_progress = pct
+        self.v_instrument.set(t("pack_getting", pct=pct))
+        self._sync_sounds_btn()
+
+    def _sounds_finished(self, names: list | None, err_key: str | None):
+        self._sounds_progress = None
+        self.v_instrument.set(self._instrument_labels[self._instrument.name])
+        if names:
+            self._sounds_installed(names)
+            if not self._playing:   # đang phát thì để yên dòng trạng thái phát
+                self.v_status.set(t("pack_got", n=len(names)))
+            return
+        self._sync_sounds_btn()
+        if self._playing:   # hộp thoại giành focus khỏi Sky → chỉ báo ở dòng trạng thái
+            self.v_status.set(t(err_key))
+        else:
+            messagebox.showerror(t("error"), t(err_key))
+
+    def _sync_sounds_btn(self):
+        btn = self._sounds_btn
+        if btn is None or not btn.winfo_exists():
+            return
+        missing = len(sound_pack.missing_instruments())
+        if self._sounds_progress is not None:
+            btn.configure(text=t("pack_getting", pct=self._sounds_progress), state="disabled")
+        else:
+            btn.configure(text=t("pack_get_btn", n=missing), state="normal")
+        btn.grid() if missing or self._sounds_progress is not None else btn.grid_remove()
 
     def _note_version_change(self):
         """Lần đầu mở bản mới (sau khi tự cập nhật / cài đè) → báo ở dòng trạng thái thư viện."""
@@ -1056,6 +1160,11 @@ class SkyAutoPlayerApp(ctk.CTk):
         # Nhạc cụ khi «Nghe thử» (và chơi bằng lưới phím / bàn phím)
         label(6, "instrument", "note", span=2)
         self._instrument_menu(opts, width=140).grid(row=6, column=1, sticky="e", padx=(0, 12), pady=(5, 12))
+        # Bản cài chỉ có tiếng tổng hợp → mời tải gói tiếng ngay dưới ô nhạc cụ, đủ tiếng rồi thì ẩn
+        self._sounds_btn = self._ghost_button(opts, t("pack_get"), self._download_sounds, "import", height=32,
+                                              fg_color=C["card"])
+        self._sounds_btn.grid(row=7, column=0, columnspan=2, sticky="ew", padx=12, pady=(0, 12))
+        self._sync_sounds_btn()
 
         # --- Lời nhắc cách phát vào game (phím tắt đã hiện ở dòng trạng thái)
         tip = ctk.CTkLabel(body, text=t("player_tip"), font=font(12), text_color=C["muted"],
@@ -2212,6 +2321,12 @@ class SkyAutoPlayerApp(ctk.CTk):
                     self._convert_btn.configure(state="normal", text=t("convert_btn"))
                     self._render_conv_result()
                     self._load_library()
+                elif kind == "sounds_progress":
+                    self._show_sounds_progress(a)
+                elif kind == "sounds_done":
+                    self._sounds_finished(a, None)
+                elif kind == "sounds_fail":
+                    self._sounds_finished(None, a)
                 elif kind == "omr_progress":
                     self._conv_result = ("info", a)
                     self._render_conv_result()

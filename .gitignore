@@ -43,5 +43,5 @@ playlists.json
 server/web/
 
 # Tiếng mẫu nhạc cụ (thu từ game Sky — bản quyền thatgamecompany): không đưa lên repo công khai.
-# Bản .exe vẫn kèm nếu có thư mục này trên máy build; thiếu thì instrument.py dùng tiếng tổng hợp.
+# Bản đóng gói cũng không kèm; app dùng tiếng tổng hợp, người dùng tự thêm gói tiếng (sound_pack.py).
 assets/sounds/

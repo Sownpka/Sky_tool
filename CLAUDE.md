@@ -120,10 +120,16 @@ omr_pack.py         → gói OMR dựng sẵn cho bản .exe (người dùng kh�
                        bỏ sympy). Gói 2.0+ = homr, 1.x = oemer (~260 MB nén) — gui gợi ý cài lại («omr_upgrade») khi
                        máy chỉ có oemer. Phát hành: installer/publish_omr_pack.ps1 → admin.py omr-release
                        (server data/omr.json, file SkyAutoPlayer-OMR-<v>.zip). Test: tests/test_omr_pack.py
-instrument.py       → nhạc cụ ảo để nghe thử: tiếng mẫu assets/sounds/<nhạc cụ>/<số>.mp3 (19 nhạc cụ, cùng bộ
-                       file với sky_web/site/sounds), phát qua pygame.mixer 44.1 kHz; "synth" = 15 nốt gảy dây tự
-                       tổng hợp (Python thuần), cũng là tiếng dự phòng khi thiếu file. Chọn ở Thư viện / Tập chơi
+instrument.py       → nhạc cụ ảo để nghe thử, phát qua pygame.mixer 44.1 kHz. Bản cài chỉ có "synth" = 15 nốt gảy dây tự tổng
+                       hợp (Python thuần). Tiếng mẫu assets/sounds/<nhạc cụ>/<số>.mp3 (19 nhạc cụ, thu từ game, gitignore) KHÔNG
+                       đóng gói (điều kiện SignPath); available_instruments() chỉ liệt kê nhạc cụ đủ file. Chọn ở Thư viện / Tập chơi
                        (gui._instrument_menu, settings "instrument"); cao độ cố định C4 trưởng như trong game
+sound_pack.py       → gói tiếng .zip: nút «Tải thêm nhạc cụ» dưới ô nhạc cụ (gui._download_sounds, ẩn khi đủ tiếng) tải từ
+                       máy chủ qua SoundPack (kế thừa omr_pack.OmrPack: GET /api/sounds, bản tin "t": "sounds" ký khoá cập
+                       nhật), hoặc mở file .zip trên máy (mục cuối ô nhạc cụ, gui._add_sound_pack). install_pack chỉ ghi
+                       assets/sounds/<id>/<số>.mp3, bỏ qua nhạc cụ thiếu nốt. Phát hành: installer/publish_sound_pack.ps1 →
+                       admin.py sounds-release (data/sounds.json + releases/SkyAutoPlayer-Sounds-<v>.zip); gỡ hẳn (vd bị yêu
+                       cầu gỡ vì bản quyền): admin.sh sounds-withdraw. Test: tests/test_sound_pack.py
 player.py           → phát sheet bằng pydirectinput; play_sheet(..., speed, on_event, press, release):
                        press/release thay được → chế độ nghe thử dùng instrument.play_key; callback
                        cho GUI; luôn nhả hết phím khi dừng; stop()/reset_stop()/is_stopped().
@@ -243,7 +249,8 @@ tests/test_license.py → test máy chủ ↔ client thật: python -m unittest 
 build.bat           → Nuitka biên dịch gui.py sang mã máy native (chống dịch ngược: không còn .pyc để
                        decompile) → thư mục dist/SkyAutoPlayer/ (STANDALONE, không onefile: exe tự giải nén vào %TEMP%
                        hay bị antivirus / SmartScreen báo nhầm; Inno đã gói thành 1 file cài). .github/workflows/release.yml
-                       chỉ chạy tay (artifact kiểm tra, không có assets/sounds); Release GitHub đăng tay bản build trên máy của chủ app.
+                       chỉ chạy tay: signing = none / test-signing / release-signing (SignPath Foundation, CODE_SIGNING_POLICY.md,
+                       .signpath/artifact-configurations). 2 yêu cầu ký: app + trình gỡ (.e32, SKY_SIGN_EXTERNAL=1) rồi Setup.
                        Nuitka tự đi theo import nên không cần liệt kê module.
                        Ký số: installer/sign_files.ps1 (signtool) ký mọi exe/dll/pyd chưa ký + Inno ký Setup/unins000 khi
                        có SKY_SIGN_THUMBPRINT | SKY_SIGN_PFX(+_PASSWORD) | SKY_SIGN_ARGS; không có thì chỉ cảnh báo
@@ -350,3 +357,5 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-14 | Rate limit theo tài khoản (IP nới ×10), phiên 30 ngày / 14 ngày không dùng + «Đăng xuất mọi máy» (app + web), token desktop mã hoá DPAPI, bỏ tin X-Forwarded-For | server license_db+license_server, license_client/account_page/i18n/PRIVACY, sky_web app/docs | Người dùng chung IP (CGNAT) bị chặn lẫn nhau; token 60 ngày lưu chữ thường; X-Forwarded-For giả được để lách giới hạn |
 | 2026-12-15 | Trang «Báo lỗi» ở app + web: mô tả, ảnh, video, không cần đăng nhập; thẻ «Báo lỗi» ở trang quản trị + lệnh admin.py bugs | bug_report/bug_report_page/gui/i18n/ui_common/server bug_reports+license_server+web_admin+admin+license_db/PRIVACY, sky_web bugs/app/admin/docs | Khách gặp lỗi chưa có chỗ gửi ảnh, video (vd app không mở lên) |
 | 2026-12-15 | Sửa app mở lên không thấy cửa sổ khi không phát intro (Windows tắt hiệu ứng hoạt hình / tắt công tắc intro): luôn gọi _prepare_first_show trước deiconify đầu tiên | gui/tests test_intro | Người dùng Windows 10 mở app không lên, cài lại vẫn vậy (bản 1.0.19–1.0.21) |
+| 2026-12-18 | Chuẩn bị nộp đơn SignPath Foundation: bản cài chỉ còn tiếng tổng hợp, tiếng khác cài bằng gói .zip (sound_pack), workflow build + ký, chính sách ký số | build.bat/installer/release.yml/.signpath/instrument/gui/README/CODE_SIGNING_POLICY | Smart App Control chặn file cài chưa ký số |
+| 2026-12-18 | Gói tiếng nhạc cụ để trên máy chủ, nút «Tải thêm nhạc cụ» ngay dưới ô nhạc cụ nghe thử | sound_pack/omr_pack/gui/i18n/server releases+license_server+admin/sign_update/publish_sound_pack/PRIVACY | Bản cài chỉ còn tiếng tổng hợp; người dùng cần lấy tiếng game dễ dàng |

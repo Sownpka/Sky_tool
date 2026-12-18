@@ -47,7 +47,8 @@ Cập nhật app (GET, xem releases.py — phát hành bằng `admin.py release`
     /api/donate                → {"ok": true, "donate": {bank, account_number, account_name, content, qr, message,
                                   links}} — trang Ủng hộ (payments.donate_info); chưa cấu hình → 404 donate_unavailable
     /api/omr                   → {"ok": true, "pack": {payload, sig} | null}  (gói đọc ảnh / PDF, "t": "omr")
-    /download/<tên file>       → file trong data/releases/ (chỉ tên đúng mẫu releases.FILE_RE / OMR_FILE_RE)
+    /api/sounds                → {"ok": true, "pack": {payload, sig} | null}  (gói tiếng nhạc cụ, "t": "sounds")
+    /download/<tên file>       → file trong data/releases/ (chỉ tên đúng mẫu releases.FILE_RE / OMR_ / SOUNDS_FILE_RE)
 
 Thư viện sheet cộng đồng (community.py — tài khoản dùng chung):
     GET  /api/community/sheets?q=&sort=new|top|rated|downloads|comments|old|az|easy|hard&page=&uploader=
@@ -140,6 +141,7 @@ PAYMENT_PATH = DATA_DIR / "payment.json"  # thông tin tài khoản nhận tiề
 RELEASES_DIR = DATA_DIR / "releases"      # file cài đặt các bản cập nhật
 UPDATE_PATH = DATA_DIR / "update.json"    # bản tin cập nhật đang phát hành (admin.py release)
 OMR_PATH = DATA_DIR / "omr.json"          # bản tin gói đọc ảnh / PDF (admin.py omr-release)
+SOUNDS_PATH = DATA_DIR / "sounds.json"    # bản tin gói tiếng nhạc cụ (admin.py sounds-release)
 ADMINS_PATH = DATA_DIR / "web_admins.json"  # admin trang web + bản băm mã admin (admin.py web-admin-add)
 AUDIT_PATH = DATA_DIR / "admin_audit.log"   # nhật ký thao tác trên trang admin
 GOOGLE_PATH = DATA_DIR / "google_oauth.json"  # client OAuth Google (google_oauth.example.json)
@@ -218,7 +220,8 @@ RATE_LIMITS = {"/api/login": 20, "/api/register": 5, "/api/activate": 10, "/api/
                "/auth/google": 30, "/api/auth/google": 30, "/api/auth/google-register": 10,
                "/api/auth/google-link": 10, "/api/avatar": 1200, "/api/cover": 1200,
                "/api/cover-find": 300,  # tìm theo tên bất kỳ → gọi Deezer/iTunes: chặt hơn
-               "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30, "/download": 10,
+               "/api/upgrade": 5, "/api/pay/sepay": 600, "/api/update": 120, "/api/omr": 30,
+               "/api/sounds": 30, "/download": 10,
                "/api/donate": 120,
                "/api/bug-report": 10, BUG_FILE_ROUTE: 40, "/api/bug-file": 1200,
                "/api/community/upload": 10, "/api/community/edit": 30, "/api/community/delete": 30,
@@ -304,7 +307,7 @@ class App:
                  admins_path: Path = ADMINS_PATH, audit_path: Path = AUDIT_PATH,
                  google: google_auth.GoogleAuth | None = None, free_tools: bool = True,
                  avatars_dir: Path = AVATARS_DIR, covers_dir: Path = COVERS_DIR, warm_covers: bool = False,
-                 bugs_dir: Path = BUGS_DIR):
+                 bugs_dir: Path = BUGS_DIR, sounds_path: Path = SOUNDS_PATH):
         self.db = db
         # Tìm sẵn ảnh bìa (bài mới đăng / sửa tên, và cả thư viện lúc khởi động — warm_up_covers). Chỉ main() bật:
         # test dựng App không gọi mạng ra ngoài
@@ -323,6 +326,7 @@ class App:
         self.releases_dir = Path(releases_dir)
         self.update_path = Path(update_path)
         self.omr_path = Path(omr_path)
+        self.sounds_path = Path(sounds_path)
         self.community = community.CommunityApi(db) if db is not None else None  # test dựng App không DB
         self.market = market.MarketApi(db, self.community, self.payment_path) if db is not None else None
         if self.market is not None:
@@ -736,11 +740,12 @@ def make_handler(app: App, limiter: RateLimiter, trust_proxy: bool):
                     self._send(429, {"ok": False, "error": "rate_limited"})
                     return
                 self._send(200, {"ok": True, "update": releases.read_update(app.update_path)})
-            elif route == "/api/omr":
+            elif route in ("/api/omr", "/api/sounds"):
                 if not limiter.allow(self._client_ip(), route):
                     self._send(429, {"ok": False, "error": "rate_limited"})
                     return
-                self._send(200, {"ok": True, "pack": releases.read_update(app.omr_path)})
+                self._send(200, {"ok": True, "pack": releases.read_update(
+                    app.omr_path if route == "/api/omr" else app.sounds_path)})
             elif route == "/api/donate":   # trang Ủng hộ (app + web): tài khoản nhận tiền + QR, không cần đăng nhập
                 if not limiter.allow(self._client_ip(), route):
                     self._send(429, {"ok": False, "error": "rate_limited"})

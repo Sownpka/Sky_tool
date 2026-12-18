@@ -50,6 +50,8 @@
 3. **Tự cập nhật:** khi có bản mới, app hiện thông báo. Bấm **Cập nhật ngay** là app tự tải, cài rồi mở lại (bài hát và cài đặt vẫn giữ nguyên).
 
 > Windows SmartScreen có thể cảnh báo vì file chưa ký số → bấm **More info → Run anyway**.
+> Nếu là **Smart App Control** («Kiểm soát Ứng dụng Thông minh») chặn thì không có nút bỏ qua: hãy chờ bản đã ký số
+> (xem [Chính sách ký số](CODE_SIGNING_POLICY.md)).
 > Một số phần mềm diệt virus có thể báo nhầm vì app giả lập bàn phím; **toàn bộ mã nguồn công khai ở repo này** — bạn có thể đọc code hoặc chạy từ source (cách 2) để tự kiểm tra.
 
 **Cách 2 — chạy từ source (Python 3.10+):**
@@ -63,8 +65,8 @@ python main.py
 
 Hoặc bấm đúp `start.bat` (tự cài thư viện ở lần chạy đầu).
 
-> Repo không kèm tiếng mẫu nhạc cụ (`assets/sounds/`, thu từ game). Chạy từ source thì nghe thử dùng tiếng đàn tổng hợp;
-> bản cài đặt ở Releases có đủ 19 nhạc cụ.
+> Từ bản 1.0.23, bản cài chỉ có tiếng đàn tổng hợp. Muốn thêm nhạc cụ cho phần nghe thử, bấm **Tải thêm nhạc cụ** ngay
+> dưới ô *Nhạc cụ nghe thử* (~7 MB). Có gói tiếng riêng thì chọn **＋ Thêm từ file .zip…** ở cuối ô đó rồi mở file `.zip` chứa `<nhạc cụ>/<số>.mp3` (id và số nốt: `INSTRUMENTS` trong `instrument.py`).
 
 ### Cách dùng
 
@@ -159,11 +161,17 @@ Nếu đã đổi keybind trong game, sửa `DEFAULT_KEY_LAYOUT` trong `midi_con
 ### Đóng góp
 
 Issue và pull request đều được chào đón. Comment, docstring và chuỗi giao diện viết bằng tiếng Việt; chuỗi giao diện song ngữ nằm trong `i18n.py`.
-Build app: chạy `build.bat` (biên dịch bằng Nuitka sang mã máy native, chống dịch ngược) → thư mục `dist\SkyAutoPlayer\` (bản standalone, không dùng onefile vì exe tự giải nén hay bị antivirus báo nhầm).
+Build app: chạy `build.bat` (biên dịch bằng Nuitka sang mã máy native) → thư mục `dist\SkyAutoPlayer\` (bản standalone, không dùng onefile vì exe tự giải nén hay bị antivirus báo nhầm).
 Tạo trình cài đặt: cài [Inno Setup](https://jrsoftware.org/isdl.php) 6.5+ rồi chạy `installer\build_installer.bat` → `dist\SkyAutoPlayer-Setup.exe`.
-Ký số (khuyến nghị, giảm cảnh báo SmartScreen / trình duyệt): đặt `SKY_SIGN_THUMBPRINT` (hoặc `SKY_SIGN_PFX` + `SKY_SIGN_PFX_PASSWORD`) trước khi build — cả hai script tự ký app, trình cài và trình gỡ. Chi tiết trong `installer\sign_files.ps1`.
+Ký số bằng chứng chỉ riêng: đặt `SKY_SIGN_THUMBPRINT` (hoặc `SKY_SIGN_PFX` + `SKY_SIGN_PFX_PASSWORD`) trước khi build — cả hai script tự ký app, trình cài và trình gỡ. Chi tiết trong `installer\sign_files.ps1`.
 Phát hành bản cập nhật cho app đã cài: tăng `APP_VERSION` trong `app_config.py`, build lại, rồi chạy `installer\publish_update.ps1` (xem `server/README.md`).
-Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases) được build bằng `build.bat` + `installer\build_installer.bat` trên máy có đủ tiếng mẫu `assets/sounds` (không kèm trong repo). Workflow GitHub Actions chỉ chạy tay để kiểm tra build (bản đó không có tiếng mẫu, app dùng tiếng tổng hợp).
+Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases) tới 1.0.22 build trên máy của chủ dự án. Từ 1.0.23 build trên GitHub Actions bằng workflow [release.yml](.github/workflows/release.yml), và được ký số khi dự án được SignPath Foundation chấp nhận.
+
+### Code signing policy / Chính sách ký số
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+— áp dụng khi dự án được chấp nhận; các bản tới 1.0.23 chưa ký số. Vai trò, file được ký và quyền riêng tư:
+[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
 
@@ -190,8 +198,8 @@ Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases)
 - **Only sends keys to Sky**: Alt+Tab away and playback pauses instead of typing into other windows; return to the game and it continues. Turn off with the *Only send keys to Sky* switch.
 - Light / dark theme. **Pick the language (Vietnamese / English) at install time.**
 
-> ✅ **Every feature is free and open source (MIT)** — no unlock code. An account (Google sign-in) is only
-> needed to upload or like sheets in **Community** or to buy creators' **paid sheets**.
+> ✅ **Every feature is free and open source (MIT)** — no unlock code. You need to **sign in with Google** to use the app.
+> Only **verified creators** (free registration on the website) can sell sheets.
 
 <img src="docs/screenshot-convert.png" width="640" alt="Convert MIDI screen">
 
@@ -200,7 +208,8 @@ Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases)
 **Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from the [download page](https://sky.hxnos.com/#/download) (it lists the SHA-256 so you can verify the file) or from [GitHub Releases](https://github.com/Sownpka/Sky_tool/releases/latest), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
 When a new version is out, the app tells you — click **Update now** and it downloads, installs and reopens itself (your songs and settings are kept).
 
-SmartScreen may warn if the file is unsigned → **More info → Run anyway**.
+SmartScreen may warn if the file is unsigned → **More info → Run anyway**. **Smart App Control** has no such button: wait for
+a signed release (see the [code signing policy](CODE_SIGNING_POLICY.md)).
 
 **Option 2 — from source (Python 3.10+):**
 
@@ -211,8 +220,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
-> The repo doesn't ship the instrument samples (`assets/sounds/`, recorded from the game). From source, preview uses the
-> built-in synth; the installer in Releases includes all 19 instruments.
+> Installers from 1.0.23 on only include the built-in synth. To add instruments for the preview, click **Download more
+> instruments** under the *Preview instrument* list (~7 MB), or pick **＋ Add from .zip file…** at the end of that list and open a `.zip` with `<instrument>/<number>.mp3` (ids and note counts: `INSTRUMENTS` in
+> `instrument.py`).
 
 ### How to use
 
@@ -233,6 +243,12 @@ adjusted because their pitch is not on the grid; select one and type the right k
 `Space` previews from the cursor, `Ctrl+S` saves.
 
 Command-line usage and troubleshooting are the same as the Vietnamese section above.
+
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+— in effect once the project is accepted; releases up to 1.0.23 are not signed. Team roles, what is signed and privacy:
+[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
 

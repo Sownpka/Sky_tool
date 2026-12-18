@@ -75,6 +75,14 @@ def default_download_dir() -> Path:
 
 
 class OmrPack:
+    """Kiểm bản tin + tải gói. sound_pack.SoundPack kế thừa, chỉ đổi các hằng số dưới đây và cách cài."""
+
+    ROUTE = "/api/omr"
+    KIND = "omr"                            # trường "t" trong bản tin ký số
+    FILE_PREFIX = "SkyAutoPlayer-OMR"
+    MAX_SIZE = MAX_PACK_SIZE
+    SPACE_FACTOR = SPACE_FACTOR
+
     def __init__(self, server_url: str | None = None, public_key: str | None = None,
                  base_dir: Path | None = None, download_dir: Path | None = None):
         # Dùng chung máy chủ + khoá kiểm chữ ký với bản cập nhật (updater.Updater)
@@ -91,7 +99,7 @@ class OmrPack:
             raise UpdateError("not_configured")
         if not updater._secure_url(up.server_url):
             raise UpdateError("insecure_url")
-        req = urllib.request.Request(up.server_url + "/api/omr",
+        req = urllib.request.Request(up.server_url + self.ROUTE,
                                      headers={"User-Agent": f"SkyAutoPlayer/{up.current_version}"})
         try:
             with urllib.request.urlopen(req, timeout=updater.TIMEOUT) as resp:
@@ -105,21 +113,21 @@ class OmrPack:
         return self.parse_manifest(data["pack"])
 
     def parse_manifest(self, manifest) -> PackInfo:
-        payload = self._up._verify(manifest, "omr")
+        payload = self._up._verify(manifest, self.KIND)
         version = str(payload.get("v") or "")
         url = urljoin(self._up.server_url + "/", str(payload.get("url") or ""))
         sha = str(payload.get("sha256") or "").lower()
         size = payload.get("size")
         if (updater.parse_version(version) is None or not updater._secure_url(url) or len(sha) != 64
                 or any(c not in "0123456789abcdef" for c in sha)
-                or not isinstance(size, int) or not 0 < size <= MAX_PACK_SIZE):
+                or not isinstance(size, int) or not 0 < size <= self.MAX_SIZE):
             raise UpdateError("bad_manifest")
         return PackInfo(version=version, url=url, sha256=sha, size=size)
 
     # ---------------------------------------------------------------------- tải
 
     def zip_path(self, info: PackInfo) -> Path:
-        return self.download_dir / f"SkyAutoPlayer-OMR-{info.version}.zip"
+        return self.download_dir / f"{self.FILE_PREFIX}-{info.version}.zip"
 
     def download(self, info: PackInfo, progress=None, cancel: threading.Event | None = None) -> Path:
         dest = self.zip_path(info)
@@ -127,7 +135,7 @@ class OmrPack:
             if progress:
                 progress(info.size, info.size)
             return dest
-        self._check_space(info.size * SPACE_FACTOR)
+        self._check_space(info.size * self.SPACE_FACTOR)
         self.download_dir.mkdir(parents=True, exist_ok=True)
         return updater.download_verified(info.url, dest, info.sha256, info.size, progress, cancel,
                                          f"SkyAutoPlayer/{self._up.current_version}")

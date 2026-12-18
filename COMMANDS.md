@@ -121,6 +121,16 @@ $env:SKY_SIGN_PFX = "C:\duong\dan\cert.pfx"; $env:SKY_SIGN_PFX_PASSWORD = "<mậ
 $env:SKY_SIGN_REQUIRED = "1"         # bản phát hành: báo lỗi nếu quên cấu hình ký
 ```
 
+### Build và ký trên GitHub Actions (SignPath)
+
+Cần cấu hình SignPath trước (xem đầu file `.github/workflows/release.yml`). `none` = build thử, không ký.
+
+```powershell
+gh workflow run release.yml -R Sownpka/Sky_tool -f signing=none
+gh workflow run release.yml -R Sownpka/Sky_tool -f signing=release-signing   # rồi duyệt 2 yêu cầu ký trên SignPath
+gh run download -R Sownpka/Sky_tool -n SkyAutoPlayer -D dist                 # tải bản đã build về dist\
+```
+
 ## 6. Phát hành bản cập nhật (app đã cài tự nhận)
 
 Mỗi lần ra bản mới:
@@ -163,6 +173,21 @@ Người dùng bấm **Cài công cụ đọc PDF** → app tải gói này từ
 .\installer\publish_omr_pack.ps1 -Version 2.0                              # ký bằng khoá cập nhật + đẩy lên máy chủ
 ```
 
+### Gói tiếng nhạc cụ (nghe thử)
+
+Bản cài chỉ có tiếng tổng hợp; người dùng bấm **Tải thêm nhạc cụ** → app tải gói này từ máy chủ. Chỉ cần làm lại khi đổi
+tiếng trong `assets/sounds` (tăng `-Version`):
+
+```powershell
+.\installer\publish_sound_pack.ps1 -Version 1.0   # đóng gói assets\sounds, ký bằng khoá cập nhật, đẩy lên máy chủ
+```
+
+Gỡ gói khỏi máy chủ (vd có yêu cầu gỡ vì bản quyền), người dùng không tải được nữa:
+
+```powershell
+ssh hxnos-ts "bash ~/server/sky-license/admin.sh sounds-withdraw"
+```
+
 ## 7. Quản lý khách trên máy chủ license (license.hxnos.com)
 
 Chạy từ máy Windows qua SSH:
@@ -192,6 +217,7 @@ Hoặc đăng nhập vào máy chủ rồi chạy `bash ~/server/sky-license/adm
 | `release /data/incoming/<file>.exe --manifest /data/incoming/update.json [--force]` | phát hành (`publish_update.ps1` tự chạy) |
 | `omr-info` | gói đọc ảnh / PDF đang phát hành |
 | `omr-release /data/incoming/<gói>.zip --manifest /data/incoming/omr.json` | phát hành gói (`publish_omr_pack.ps1` tự chạy) |
+| `sounds-info` / `sounds-withdraw` | gói tiếng nhạc cụ đang phát hành / gỡ hẳn khỏi máy chủ |
 | `pubkey` | in khoá công khai license (`LICENSE_PUBLIC_KEY`) |
 
 `--id` / `--device` chống duyệt nhầm: nếu yêu cầu đang chờ đã khác thì lệnh không đổi gì và thoát với mã 3.

@@ -138,7 +138,7 @@ bất cứ lúc nào cũng được.
   từ lúc gửi; xoá tài khoản thì báo lỗi gắn với tài khoản cũng bị xoá. Gửi khi chưa đăng nhập mà muốn xoá sớm thì
   liên hệ theo mục 1, kèm số báo lỗi (#…).
 
-**Mỗi lần app kết nối máy chủ** (kể cả kiểm tra bản cập nhật hay tải gói đọc PDF khi chưa có tài khoản):
+**Mỗi lần app kết nối máy chủ** (kể cả kiểm tra bản cập nhật hay tải gói đọc PDF, gói tiếng nhạc cụ khi chưa có tài khoản):
 
 - **Địa chỉ IP, thời gian, đường dẫn yêu cầu và phiên bản app.** Dùng để chống dò mật khẩu / spam (giới
   hạn số lần thử) và xử lý sự cố. Bộ đếm giới hạn số lần thử chỉ nằm trong bộ nhớ, tối đa 10 phút. Nhật ký
@@ -343,7 +343,7 @@ only when you press “Send report”; the app never sends one by itself.
   and at most 180 days after you sent it; deleting your account also deletes the reports linked to it. To have a
   report sent without signing in deleted sooner, use the contact in section 1 and give the report number (#…).
 
-**Every time the app contacts the server** (including update checks and downloading the PDF reader, even
+**Every time the app contacts the server** (including update checks and downloading the PDF reader or the instrument sounds, even
 without an account):
 
 - **IP address, time, requested path and app version.** Used against password guessing / spam (attempt

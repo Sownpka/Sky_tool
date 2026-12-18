@@ -3,10 +3,11 @@ instrument.py
 -------------
 Nhạc cụ ảo để nghe thử sheet ngay trong app (không gửi phím vào game).
 
-Tiếng mẫu từng nốt nằm ở assets/sounds/<nhạc cụ>/<số>.mp3 (cùng bộ file với trang web sky_web/site/sounds),
-phát bằng pygame.mixer. Nhạc cụ 8 nốt (trống, chuông, handpan): phím 9..15 dùng nốt thứ 8.
-"synth" = tiếng gảy dây tự tổng hợp bằng Python thuần, không cần file — cũng là tiếng dự phòng khi thiếu file
-hoặc file hỏng.
+"synth" = tiếng gảy dây tự tổng hợp bằng Python thuần, không cần file — nhạc cụ duy nhất có sẵn trong bản cài, cũng là
+tiếng dự phòng khi file hỏng.
+Nhạc cụ khác cần tiếng mẫu assets/sounds/<nhạc cụ>/<số>.mp3 (phát bằng pygame.mixer): người dùng tự cài bằng gói tiếng
+.zip (sound_pack.py), hoặc còn lại từ bản cài ≤ 1.0.22. available_instruments() chỉ liệt kê nhạc cụ có đủ file.
+Nhạc cụ 8 nốt (trống, chuông, handpan): phím 9..15 dùng nốt thứ 8.
 
 Cao độ cố định giống trong game: lưới 15 phím là âm giai Đô trưởng 2 quãng 8,
 phím đầu (Y) = C4. Root note của sheet chỉ ảnh hưởng lúc convert, không ảnh hưởng
@@ -102,11 +103,18 @@ def sample_files(name: str, sounds_dir=None) -> list:
     return [base / f"{min(i, count - 1)}.mp3" for i in range(len(DEFAULT_KEY_LAYOUT))] if count else []
 
 
+def available_instruments(sounds_dir=None) -> list:
+    """Id các nhạc cụ dùng được trên máy này: có đủ tiếng mẫu, cộng "synth" (luôn có)."""
+    return [name for name, _count in INSTRUMENTS
+            if all(path.is_file() for path in set(sample_files(name, sounds_dir)))]
+
+
 class Instrument:
     """Bộ 15 nốt dùng chung cho nghe thử và chơi tay. An toàn khi gọi từ nhiều thread."""
 
     def __init__(self, name: str = DEFAULT_INSTRUMENT):
-        self._name = name if name in INSTRUMENT_IDS else DEFAULT_INSTRUMENT
+        usable = available_instruments()
+        self._name = next((n for n in (name, DEFAULT_INSTRUMENT) if n in usable), "synth")
         self._sounds: dict | None = None     # phím → Sound của nhạc cụ đang dùng
         self._cache: dict = {}               # id nhạc cụ → {phím: Sound}, nạp 1 lần
         self._mixer = None
@@ -184,6 +192,11 @@ class Instrument:
                 self.error = str(exc)
                 self._sounds = None
         return True
+
+    def forget_samples(self):
+        """Quên tiếng mẫu đã nạp (vừa cài gói tiếng mới) — lần set_instrument() / prepare() sau nạp lại từ file."""
+        with self._lock:
+            self._cache = {k: v for k, v in self._cache.items() if k == "synth"}
 
     def play_key(self, key: str):
         sounds = self._sounds
