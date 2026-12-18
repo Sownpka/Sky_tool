@@ -170,3 +170,74 @@ jobs:
             dist/SkyAutoPlayer-Setup.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
+
+  # Cài thử trên máy sạch: cài mới → mở app → gỡ; rồi cài bản đang phát hành → cập nhật đè như app tự cập nhật → gỡ
+  test-install:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: SkyAutoPlayer
+          path: new
+
+      - name: Download current release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R $env:GITHUB_REPOSITORY -p "SkyAutoPlayer-Setup-*.exe" -D old
+
+      - name: Install, upgrade, uninstall
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Sky Auto Player"
+          $new = (Get-Item new/SkyAutoPlayer-Setup.exe).FullName
+          $old = @(Get-ChildItem old/*.exe)[0].FullName
+          $version = (Get-Item $new).VersionInfo.ProductVersion.Trim()
+
+          function Invoke-Setup($exe, [string[]]$more) {
+            $p = Start-Process $exe -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $more) -PassThru
+            if (-not $p.WaitForExit(240000)) { throw "$exe chay qua 4 phut." }
+            if ($p.ExitCode -ne 0) { throw "$exe loi, ma $($p.ExitCode)." }
+          }
+          function Assert-Version {
+            $got = (Get-Item "$app\SkyAutoPlayer.exe").VersionInfo.ProductVersion.Trim()
+            if ($got -ne $version) { throw "App da cai la $got, can $version." }
+          }
+          # Cua so chinh phai hien len (tieu de co so phien ban), roi dong app
+          function Assert-AppOpens {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $p = Get-Process SkyAutoPlayer -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "Sky Auto Player *"
+              if ($p) { Write-Host "  mo duoc: $($p[0].MainWindowTitle)"; break }
+            }
+            if (-not $p) { throw "App khong hien cua so sau 60 giay." }
+            Get-Process SkyAutoPlayer | Stop-Process -Force
+            Start-Sleep 2
+          }
+          function Uninstall-App {
+            Invoke-Setup "$app\unins000.exe" @()
+            for ($i = 0; $i -lt 30 -and (Test-Path "$app\SkyAutoPlayer.exe"); $i++) { Start-Sleep 1 }
+            if (Test-Path "$app\SkyAutoPlayer.exe") { throw "Go xong van con SkyAutoPlayer.exe." }
+            if (Test-Path "$app\assets\sounds") { throw "Go xong van con assets\sounds." }
+          }
+
+          Write-Host "1. Cai moi $version"
+          Invoke-Setup $new @("/LANG=vi"); Assert-Version
+          if ((Get-Content "$app\lang.cfg" -Raw).Trim() -ne "vi") { throw "lang.cfg sai." }
+          if (Test-Path "$app\assets\sounds") { throw "Ban cai kem assets\sounds." }
+          Start-Process "$app\SkyAutoPlayer.exe"; Assert-AppOpens
+          Uninstall-App
+
+          Write-Host "2. Cap nhat tu $(Split-Path $old -Leaf)"
+          Invoke-Setup $old @("/LANG=en")
+          New-Item -ItemType Directory -Force "$app\sheets", "$app\assets\sounds\harp" | Out-Null
+          Set-Content "$app\sheets\giu-lai.json" "{}"
+          Set-Content "$app\assets\sounds\harp\giu-lai.txt" "x"
+          Invoke-Setup $new @("/UPDATE=1", "/LANG=en"); Assert-Version
+          if (-not (Test-Path "$app\sheets\giu-lai.json")) { throw "Cap nhat lam mat sheet." }
+          if (-not (Test-Path "$app\assets\sounds\harp\giu-lai.txt")) { throw "Cap nhat lam mat tieng nhac cu da co." }
+          Assert-AppOpens   # /UPDATE=1 tu mo lai app
+          Uninstall-App
+          if (-not (Test-Path "$app\sheets\giu-lai.json")) { throw "Go app lam mat sheet." }
