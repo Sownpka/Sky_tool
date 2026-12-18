@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath, slug "app": ký file do dự án tự build TRƯỚC khi đóng gói vào trình cài.
+     Thư viện bên thứ ba (pygame, Pillow...) không ký: điều khoản SignPath Foundation chỉ cho ký file của dự án. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Sky Auto Player" product-version="${version}">
+      <include path="SkyAutoPlayer.exe" />
+      <include path="uninstaller.exe" />
+      <for-each>
+        <authenticode-sign description="Sky Auto Player" />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

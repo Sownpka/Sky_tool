@@ -37,6 +37,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 VersionInfoVersion={#MyAppVersion}
+; Cùng chuỗi với SkyAutoPlayer.exe (Nuitka ghi đủ 4 số) — SignPath đòi mọi file của 1 bản có product version giống nhau
+VersionInfoProductTextVersion={#MyAppVersion}.0
 ; Cài không cần admin -> {autopf} = %LOCALAPPDATA%\Programs
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\{#MyAppName}
@@ -56,6 +58,11 @@ OutputBaseFilename=SkyAutoPlayer-Setup
 ; Ký số trình cài + trình gỡ (unins000.exe) bằng lệnh build_installer.bat truyền qua /S<tên>=...
 SignTool={#SignToolName}
 SignedUninstaller=yes
+#endif
+#ifdef ExternalSigning
+; Ký bằng dịch vụ ngoài (SignPath): Inno để trình gỡ ở thư mục này cho ta ký, rồi biên dịch lại lần 2
+SignedUninstaller=yes
+SignedUninstallerDir=..\dist\uninstaller
 #endif
 
 [Languages]
@@ -99,6 +106,8 @@ Type: files; Name: "{app}\lang.cfg"
 ; Công cụ đọc ảnh / PDF: gói app tự tải (omr_pack.py) + môi trường cũ của setup_omr.bat — cài lại được
 Type: filesandordirs; Name: "{app}\omr-runtime"
 Type: filesandordirs; Name: "{app}\.venv-omr"
+; Gói tiếng nhạc cụ người dùng tự thêm (sound_pack.py) — cài lại được từ file .zip
+Type: filesandordirs; Name: "{app}\assets\sounds"
 ; Ảnh bìa bài hát tải từ máy chủ (cover_cache.py) — chỉ là bộ nhớ đệm
 Type: filesandordirs; Name: "{app}\covers"
 

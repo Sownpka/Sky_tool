@@ -17,6 +17,10 @@ REM Khong dung --onefile nua: exe tu giai nen vao %%TEMP%% roi chay la kieu
 REM antivirus / SmartScreen hay nghi ngo. Trinh cai dat Inno da dong goi ca
 REM thu muc thanh 1 file nen onefile khong can thiet.
 REM
+REM Ban dong goi KHONG kem assets\sounds (tieng mau thu tu game, khong phai ma nguon
+REM mo - dieu kien cua SignPath Foundation, xem CODE_SIGNING_POLICY.md): app dung tieng
+REM tong hop, nguoi dung tu them goi tieng .zip (sound_pack.py).
+REM
 REM Sau do dung installer\build_installer.bat de tao trinh cai dat (Inno Setup).
 REM ===========================================================================
 cd /d "%~dp0"
@@ -46,7 +50,7 @@ echo [2/3] Bien dich %APPVER% bang Nuitka (lan dau co the tai MinGW, mat vai phu
   --enable-plugin=tk-inter ^
   --include-package-data=customtkinter ^
   --include-package-data=pygame ^
-  --include-data-dir=assets=assets ^
+  --include-data-files=assets/*.*=assets/ ^
   --include-data-files=PRIVACY.md=PRIVACY.md ^
   --windows-icon-from-ico=assets\icon.ico ^
   --company-name="Fernxel Studio" ^
@@ -63,6 +67,7 @@ echo [2/3] Bien dich %APPVER% bang Nuitka (lan dau co the tai MinGW, mat vai phu
 REM Nuitka luon them duoi ".dist" vao ten thu muc -> doi ve dist\SkyAutoPlayer
 move "%OUTDIR%.dist" "%OUTDIR%" >nul || goto :fail
 if not exist "%OUTDIR%\SkyAutoPlayer.exe" goto :fail
+if not exist "%OUTDIR%\assets\icon.ico" goto :fail
 
 echo [3/3] Ky so cac file trong %OUTDIR% ...
 powershell -NoProfile -ExecutionPolicy Bypass -File "installer\sign_files.ps1" -Dir "%OUTDIR%" || goto :fail

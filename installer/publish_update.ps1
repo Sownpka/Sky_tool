@@ -9,6 +9,7 @@ Quy trinh:
   2. build.bat  ->  installer\build_installer.bat
   3. .\installer\publish_update.ps1 -Notes "Sua loi ..." -NotesEn "Fixed ..."
      (ghi chu dai: -NotesFile ghi-chu.txt -NotesEnFile notes.txt, file UTF-8)
+     File cai build tren GitHub Actions (artifact SkyAutoPlayer): them -SetupFile <duong dan SkyAutoPlayer-Setup.exe>
      -Required: ban cu hon BAT BUOC cap nhat moi dung tiep.
 
 Script KY ban tin cap nhat ngay tren may nay (installer\sign_update.py, khoa cap nhat chi o may nay - lan dau
@@ -21,6 +22,7 @@ param(
     [string]$NotesEn = "",
     [string]$NotesFile = "",
     [string]$NotesEnFile = "",
+    [string]$SetupFile = "",
     [switch]$Required,
     [switch]$Yes,
     [string]$SshHost = "hxnos-ts",
@@ -44,19 +46,22 @@ $cfg = [IO.File]::ReadAllText((Join-Path $root "app_config.py"))
 if ($cfg -notmatch '(?m)^APP_VERSION\s*=\s*"([0-9][0-9.]*)"') { throw "Khong doc duoc APP_VERSION trong app_config.py" }
 $version = $Matches[1]
 
-$setup = Join-Path $root "dist\SkyAutoPlayer-Setup.exe"
+$setup = if ($SetupFile) { (Resolve-Path $SetupFile).Path } else { Join-Path $root "dist\SkyAutoPlayer-Setup.exe" }
 if (-not (Test-Path $setup)) { throw "Chua co $setup - chay build.bat roi installer\build_installer.bat truoc." }
 $built = (Get-Item $setup).VersionInfo.ProductVersion
 if ((Get-NormVersion $built) -ne (Get-NormVersion $version)) {
     throw "File cai la ban $built nhung APP_VERSION = $version. Build lai (build.bat + build_installer.bat)."
 }
 $exe = Join-Path $root "dist\SkyAutoPlayer\SkyAutoPlayer.exe"
-if (-not (Test-Path $exe)) { throw "Chua co $exe - chay build.bat (ban standalone) roi installer\build_installer.bat." }
-if ((Get-Item $exe).LastWriteTime -gt (Get-Item $setup).LastWriteTime) {
+# File cai tai tu GitHub Actions (release.yml) thi khong co / khong can thu muc build tren may nay
+$signed = (Get-AuthenticodeSignature $setup).Status -eq "Valid"
+$localBuild = -not $signed -and -not $SetupFile
+if ($localBuild -and -not (Test-Path $exe)) { throw "Chua co $exe - chay build.bat (ban standalone) roi installer\build_installer.bat." }
+if ($localBuild -and (Get-Item $exe).LastWriteTime -gt (Get-Item $setup).LastWriteTime) {
     throw "SkyAutoPlayer.exe moi hon file cai - chay lai installer\build_installer.bat."
 }
 # File cai chua ky so -> SmartScreen / Chrome / Edge de canh bao "nguy hiem" (xem installer\sign_files.ps1)
-if ((Get-AuthenticodeSignature $setup).Status -ne "Valid") {
+if (-not $signed) {
     Write-Host "CANH BAO: file cai CHUA duoc ky so - nguoi tai se de gap canh bao SmartScreen / trinh duyet." -ForegroundColor Yellow
 }
 
