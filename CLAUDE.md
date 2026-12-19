@@ -236,7 +236,7 @@ server/             → máy chủ license chạy trên home server của chủ 
                        community.py = thư viện sheet cộng đồng (bảng sheets / sheet_likes / sheet_reports trong
                        licenses.db, CASCADE theo tài khoản): parse sheet app + Sky Studio (cả mã hoá), chặn trùng theo
                        băm nốt, 20 bài/ngày (upload_log), thích + báo cáo cần đăng nhập, 3 tài khoản ≥ 24 giờ báo cáo → tự ẩn
-                       (bài đã community-show thì không), tự xoá bài đang ẩn → removed; admin.py community* để duyệt.
+                       (bài đã community-show thì không; sheets.reviewed 1 = chủ app quyết, 2 = máy chủ ẩn → người đã mua vẫn tải được), tự xoá bài đang ẩn → removed; admin.py community* để duyệt.
                        Bình luận (sheet_comments, ≤1000 ký tự, 60/ngày; người viết hoặc người đăng bài xoá) + chấm điểm
                        (sheet_ratings 1–5 sao, 1 lượt/tài khoản/bài, không tự chấm) — cần đăng nhập; sort "rated" cộng
                        sẵn RATING_PRIOR (2 lượt 3 sao). admin.py community-comments / community-comment-delete.
@@ -358,4 +358,5 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-18 | Chuẩn bị nộp đơn SignPath Foundation: bản cài chỉ còn tiếng tổng hợp, tiếng khác cài bằng gói .zip (sound_pack), workflow build + ký, chính sách ký số | build.bat/installer/release.yml/.signpath/instrument/gui/README/CODE_SIGNING_POLICY | Smart App Control chặn file cài chưa ký số |
 | 2026-12-18 | Gói tiếng nhạc cụ để trên máy chủ, nút «Tải thêm nhạc cụ» ngay dưới ô nhạc cụ nghe thử | sound_pack/omr_pack/gui/i18n/server releases+license_server+admin/sign_update/publish_sound_pack/PRIVACY | Bản cài chỉ còn tiếng tổng hợp; người dùng cần lấy tiếng game dễ dàng |
 | 2026-12-19 | Trình cài đặt hiện chính sách quyền riêng tư theo ngôn ngữ đã chọn; sửa phần tóm tắt chính sách cho khớp app hiện tại | installer build_privacy_rtf+iss+build_installer.bat/PRIVACY/README/CODE_SIGNING_POLICY/test_privacy | SignPath Foundation yêu cầu hiện chính sách khi cài |
+| 2026-12-19 | Chợ sheet an toàn cho đơn đã trả: đổi giá / huỷ / xoá sheet không làm mất đơn đã báo chuyển khoản, tiền về cho sheet đã mất → chờ hoàn, người mua vẫn tải được sheet bị ẩn vì báo cáo hoặc của creator đã xoá tài khoản (dòng users đổi thành «deleted-…»), hiện số tiền thiếu, xoá thông tin hoàn tiền khi đơn xong | server market+community+license_db+admin+web_admin, i18n, PRIVACY, tests test_market_safety | Người mua có thể mất tiền hoặc mất sheet đã mua |
 | 2026-12-19 | Bỏ ký số Authenticode: gỡ SignPath, sign_files.ps1, biến SKY_SIGN_*, CODE_SIGNING_POLICY.md và bước ký trong workflow (chữ ký Ed25519 của bản cập nhật vẫn giữ) | build.bat/installer/release.yml/.signpath/README/COMMANDS, sky_web app | SignPath Foundation từ chối vì dự án chưa đủ phổ biến; chủ app không ký số nữa |

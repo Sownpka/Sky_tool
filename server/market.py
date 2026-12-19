@@ -22,6 +22,8 @@ Tiền đi qua tài khoản của web (data/payment.json — cùng tài khoản 
      (thẻ Trả creator, có QR VietQR tới tài khoản creator) rồi bấm «Đã trả» → "paid_out".
   4. Khiếu nại → "disputed": chủ app quyết: trả creator (released), hoàn tiền (refund → refunded), hoặc với thưởng
      xin sheet: mở lại cho creator khác nộp (held).
+  5. Đơn đã bấm «Tôi đã chuyển khoản» (claimed): đổi giá không huỷ đơn (giữ số tiền cũ), người mua chỉ huỷ được sau
+     CLAIM_WAIT_SECONDS. Tiền về cho sheet không còn giao được (đã xoá / gỡ, creator đã xoá tài khoản) → "refund".
   Mua gói: tiền về là mở khoá luôn ("done"), không giữ.
 
 Trạng thái đơn: pending (chờ CK) · held · disputed · released · paid_out · refund (chờ hoàn) · refunded ·
@@ -34,7 +36,7 @@ import secrets
 import time
 
 import payments
-from license_db import CODE_ALPHABET, LicenseDB, LicenseError
+from license_db import CODE_ALPHABET, DELETED_PW, LicenseDB, LicenseError
 
 ORDER_PREFIX = "SKM"   # nội dung CK; khác "SKY" của nâng cấp trong app để webhook phân biệt
 ORDER_CODE_LEN = 8
@@ -53,6 +55,9 @@ MAX_LINK = 200
 MAX_SAMPLES = 5
 MAX_REASON = 500
 MAX_REFUND_INFO = 200
+CLAIM_WAIT_SECONDS = 3 * 86400     # đã báo chuyển khoản: chừng này giây không thấy tiền → người mua huỷ được (bấm nhầm)
+UNPAID_GUARD_SECONDS = 3 * 86400   # đơn chưa trả còn mới → creator chưa xoá được sheet
+CLAIM_GUARD_SECONDS = 30 * 86400   # đơn đã báo chuyển khoản → chưa xoá được sheet (quá hạn coi như bỏ)
 MAX_PENDING_ORDERS = 10        # đơn chờ CK cùng lúc / tài khoản (chống tạo rác)
 CREATOR_STATUSES = ("pending", "approved", "rejected", "revoked")
 OWNED = ("held", "disputed", "released", "paid_out")   # đơn còn hiệu lực: người mua có quyền tải sheet
@@ -118,7 +123,7 @@ CREATE TABLE IF NOT EXISTS market_payments (
     content     TEXT NOT NULL DEFAULT '',
     reference   TEXT NOT NULL DEFAULT '',
     order_id    INTEGER REFERENCES market_orders(id) ON DELETE SET NULL,
-    result      TEXT NOT NULL,                        -- paid | underpaid | already
+    result      TEXT NOT NULL,                        -- paid | underpaid | already | sheet_gone
     received_at INTEGER NOT NULL,
     resolved_at INTEGER,
     note        TEXT NOT NULL DEFAULT '',
@@ -176,6 +181,20 @@ def check_amount(value, low: int, high: int, error: str) -> int:
     return value
 
 
+def sheet_awaits_payment(c, sheet_id: int, now: int) -> bool:
+    """Sheet có đơn đã báo chuyển khoản hoặc đơn chưa trả còn mới (đơn bỏ quên lâu ngày thì không tính)."""
+    return bool(c.execute("SELECT 1 FROM market_orders WHERE sheet_id = ? AND status = 'pending' "
+                          "AND (created_at > ? OR claimed_at > ?) LIMIT 1",
+                          (sheet_id, now - UNPAID_GUARD_SECONDS, now - CLAIM_GUARD_SECONDS)).fetchone())
+
+
+def clear_settled(c) -> None:
+    """Người mua đã xoá tài khoản: đơn đã xong thì xoá lý do khiếu nại + tài khoản nhận hoàn tiền. Đơn còn giữ tiền /
+    khiếu nại / chờ hoàn vẫn giữ, tới khi xong (gọi lại hàm này). Chạy lại vô hại."""
+    c.execute("UPDATE market_orders SET dispute = '', refund_info = '' WHERE buyer_id IS NULL "
+              "AND status NOT IN ('held', 'disputed', 'refund') AND (dispute != '' OR refund_info != '')")
+
+
 class MarketStore:
     def __init__(self, db: LicenseDB, community_store, payment_path=None, clock=time.time):
         self.db = db
@@ -183,6 +202,8 @@ class MarketStore:
         self.payment_path = payment_path
         self.clock = clock
         db._conn.executescript(SCHEMA)
+        with db._tx() as c:
+            clear_settled(c)  # đơn cũ của người đã xoá tài khoản trước khi có quy tắc này
 
     @property
     def _c(self):
@@ -197,9 +218,12 @@ class MarketStore:
         """Đơn đang giữ đã quá hạn khiếu nại → tự xác nhận (released). Gọi đầu mỗi request (rẻ, có index)."""
         now = self.now()
         with self.db._tx() as c:
-            return c.execute("UPDATE market_orders SET status = 'released', released_at = release_at, updated_at = ? "
-                             "WHERE status = 'held' AND release_at IS NOT NULL AND release_at <= ?",
-                             (now, now)).rowcount
+            n = c.execute("UPDATE market_orders SET status = 'released', released_at = release_at, updated_at = ? "
+                          "WHERE status = 'held' AND release_at IS NOT NULL AND release_at <= ?",
+                          (now, now)).rowcount
+            if n:
+                clear_settled(c)
+            return n
 
     # ------------------------------------------------------------ creator
 
@@ -357,12 +381,24 @@ class MarketStore:
             return True
         if user_id is None:
             return False
-        if sheet_row["user_id"] == user_id:
-            return True
+        return sheet_row["user_id"] == user_id or self.bought(user_id, sheet_row["id"])
+
+    def bought(self, user_id: int, sheet_id: int) -> bool:
+        """Có đơn còn hiệu lực cho sheet này (không tính người đăng / sheet miễn phí)."""
         marks = ",".join("?" * len(OWNED))
         return bool(self._c.execute(
             f"SELECT 1 FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind IN ('sheet', 'bounty') "
-            f"AND status IN ({marks}) LIMIT 1", (user_id, sheet_row["id"], *OWNED)).fetchone())
+            f"AND status IN ({marks}) LIMIT 1", (user_id, sheet_id, *OWNED)).fetchone())
+
+    def readable_sheet(self, user_id: int, sheet_id):
+        """Sheet kèm nốt để nghe đủ / tải. Bài bị ẩn vì báo cáo hoặc creator đã xoá tài khoản: người đã mua vẫn tải
+        được; bài chủ app ẩn / gỡ thì không ai tải được."""
+        row = self.community.get(sheet_id, include_hidden=True, events=True)
+        if row["status"] != "public" and not (self.bought(user_id, row["id"]) and self.community.open_to_buyers(row)):
+            raise LicenseError("not_found", 404)
+        if not self.owns(user_id, row):
+            raise LicenseError("payment_required", 402)
+        return row
 
     def owned_ids(self, user_id: int, ids) -> list:
         if not isinstance(ids, list):
@@ -405,20 +441,21 @@ class MarketStore:
                          tuple(fields.values())).lastrowid
 
     def buy_sheet(self, buyer_id: int, sheet_id) -> dict:
-        sheet = self.community.get(sheet_id)
-        if not sheet["price"]:
-            raise LicenseError("not_for_sale")
-        if sheet["user_id"] == buyer_id:
-            raise LicenseError("own_sheet")
-        if not self.is_creator(sheet["user_id"]) or not sheet["preview_ok"]:
-            raise LicenseError("seller_unavailable", 409)   # creator bị thu hồi / sheet chưa cho nghe thử
-        if self.owns(buyer_id, sheet):
-            raise LicenseError("already_bought", 409)
-        with self.db._tx() as c:
-            row = c.execute("SELECT id, amount FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind = 'sheet' "
-                            "AND status = 'pending' ORDER BY id DESC LIMIT 1", (buyer_id, sheet["id"])).fetchone()
-            if row and row["amount"] == sheet["price"]:
-                order_id = row["id"]   # dùng lại đơn đang chờ (nội dung CK không đổi)
+        with self.db._tx() as c:   # đọc sheet trong giao dịch: đổi giá / xoá sheet cùng lúc không chen vào giữa được
+            sheet = self.community.get(sheet_id, include_hidden=True)
+            bought = self.bought(buyer_id, sheet["id"])
+            claimed = None if bought else c.execute(
+                "SELECT id FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind = 'sheet' "
+                "AND status = 'pending' AND claimed_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+                (buyer_id, sheet["id"])).fetchone()
+            if not claimed:
+                self._check_for_sale(buyer_id, sheet, bought)
+            row = claimed or c.execute(
+                "SELECT id, amount FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind = 'sheet' "
+                "AND status = 'pending' ORDER BY id DESC LIMIT 1", (buyer_id, sheet["id"])).fetchone()
+            if claimed or (row and row["amount"] == sheet["price"]):
+                # dùng lại đơn đang chờ (nội dung CK không đổi); đã báo chuyển khoản → giữ cả số tiền cũ dù giá đã đổi
+                order_id = row["id"]
             else:
                 if row:  # creator đã đổi giá → huỷ đơn cũ, tạo đơn theo giá mới
                     c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
@@ -427,6 +464,18 @@ class MarketStore:
                 order_id = self._insert(c, kind="sheet", buyer_id=buyer_id, creator_id=sheet["user_id"],
                                         sheet_id=sheet["id"], amount=sheet["price"], title=sheet["title"])
         return self.order_for(buyer_id, order_id)
+
+    def _check_for_sale(self, buyer_id: int, sheet, bought: bool) -> None:
+        if sheet["status"] != "public":
+            raise LicenseError("not_found", 404)
+        if not sheet["price"]:
+            raise LicenseError("not_for_sale")
+        if sheet["user_id"] == buyer_id:
+            raise LicenseError("own_sheet")
+        if not self.is_creator(sheet["user_id"]) or not sheet["preview_ok"]:
+            raise LicenseError("seller_unavailable", 409)   # creator bị thu hồi / sheet chưa cho nghe thử
+        if bought:
+            raise LicenseError("already_bought", 409)
 
     def buy_package(self, buyer_id: int) -> dict:
         """Ngừng bán gói Convert + Sửa nốt (2026-12-11) — app và công cụ web miễn phí. Đơn gói cũ đã trả tiền
@@ -493,12 +542,13 @@ class MarketStore:
         return row
 
     def claim(self, user_id: int, order_id) -> dict:
-        """Người mua bấm «Tôi đã chuyển khoản» → chủ app thấy đơn cần đối chiếu."""
+        """Người mua bấm «Tôi đã chuyển khoản» → chủ app thấy đơn cần đối chiếu. Bấm lại giữ giờ báo lần đầu
+        (không kéo dài hạn huỷ đơn / hạn xoá sheet)."""
         with self.db._tx() as c:
             row = self._own_order(c, user_id, order_id)
             if row["status"] != "pending":
                 raise LicenseError("order_changed", 409)
-            c.execute("UPDATE market_orders SET claimed_at = ?, updated_at = ? WHERE id = ?",
+            c.execute("UPDATE market_orders SET claimed_at = COALESCE(claimed_at, ?), updated_at = ? WHERE id = ?",
                       (self.now(), self.now(), row["id"]))
         return self.order_for(user_id, row["id"])
 
@@ -526,10 +576,14 @@ class MarketStore:
         return self.order_for(user_id, row["id"])
 
     def cancel(self, user_id: int, order_id, refund_info=None) -> dict:
-        """Huỷ đơn chưa trả (pending → cancelled), hoặc rút thưởng chưa ai nộp sheet (held → refund, chờ hoàn)."""
+        """Huỷ đơn chưa trả (pending → cancelled), hoặc rút thưởng chưa ai nộp sheet (held → refund, chờ hoàn).
+        Đã báo chuyển khoản → order_claimed; bấm nhầm thì CLAIM_WAIT_SECONDS sau lúc báo huỷ được. Huỷ rồi mà tiền
+        mới về thì record_payment vẫn nhận."""
         with self.db._tx() as c:
             row = self._own_order(c, user_id, order_id)
             if row["status"] == "pending":
+                if row["claimed_at"] is not None and self.now() < row["claimed_at"] + CLAIM_WAIT_SECONDS:
+                    raise LicenseError("order_claimed", 409)
                 c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
                           (self.now(), row["id"]))
             elif row["status"] == "held" and row["kind"] == "bounty" and row["creator_id"] is None:
@@ -575,7 +629,19 @@ class MarketStore:
         if viewer_id is not None and viewer_id == row["buyer_id"]:
             out["payment"] = self.payment_block(row)
             out["refund_info"] = row["refund_info"]
+            out.update(self._received(row))
+            claimed = row["status"] == "pending" and row["claimed_at"] is not None
+            out["cancel_after"] = row["claimed_at"] + CLAIM_WAIT_SECONDS if claimed else None
         return out
+
+    def _received(self, order) -> dict:
+        """Tiền đã về nhưng chưa đủ (đơn chờ / đã huỷ; khoản chủ app đã xử lý thì thôi tính). Đơn khác → None."""
+        if order["status"] not in ("pending", "cancelled"):
+            return {"amount_received": None, "amount_missing": None}
+        got = self._c.execute("SELECT COALESCE(SUM(amount), 0) FROM market_payments WHERE order_id = ? "
+                              "AND result = 'underpaid' AND resolved_at IS NULL", (order["id"],)).fetchone()[0]
+        return {"amount_received": got,
+                "amount_missing": max(order["amount"] - got, 0) if order["status"] == "pending" else None}
 
     def order_for(self, user_id: int, order_id) -> dict:
         self.tick()
@@ -619,7 +685,8 @@ class MarketStore:
 
     def _mark_paid(self, c, order, now: int, note: str) -> str:
         """Đơn đã nhận đủ tiền (trong giao dịch `c`): sheet → held (+ hạn khiếu nại), thưởng → held (chờ nộp sheet),
-        gói → mở khoá ngay (done). Trả "paid" hoặc "already" (tài khoản đã có gói từ trước → cần hoàn tiền)."""
+        gói → mở khoá ngay (done). Trả "paid", "already" (tài khoản đã có gói từ trước → cần hoàn tiền) hoặc
+        "sheet_gone" (sheet không giao được nữa → chờ hoàn tiền, chủ app thấy trong đơn cần xử lý)."""
         if order["kind"] == "package":
             if c.execute("SELECT 1 FROM licenses WHERE user_id = ? AND status = 'active' AND activated_at IS NOT NULL",
                          (order["buyer_id"],)).fetchone():
@@ -630,10 +697,20 @@ class MarketStore:
             c.execute("UPDATE market_orders SET status = 'done', paid_at = ?, updated_at = ? WHERE id = ?",
                       (now, now, order["id"]))
             return "paid"
+        if order["kind"] == "sheet" and not self._deliverable(c, order):
+            c.execute("UPDATE market_orders SET status = 'refund', paid_at = ?, note = ?, updated_at = ? WHERE id = ?",
+                      (now, "sheet không còn — hoàn tiền, người mua liên hệ chủ app", now, order["id"]))
+            return "sheet_gone"
         release = now + HOLD_SECONDS if order["kind"] == "sheet" else None
         c.execute("UPDATE market_orders SET status = 'held', paid_at = ?, release_at = ?, updated_at = ? WHERE id = ?",
                   (now, release, now, order["id"]))
         return "paid"
+
+    def _deliverable(self, c, order) -> bool:
+        """Trả tiền xong người mua có tải được không: sheet còn, không bị chủ app ẩn / gỡ, creator còn tài khoản."""
+        row = c.execute("SELECT s.id, s.status, s.reviewed, u.pw_hash FROM sheets s JOIN users u ON u.id = s.user_id "
+                        "WHERE s.id = ?", (order["sheet_id"],)).fetchone()
+        return bool(row and row["pw_hash"] != DELETED_PW and self.community.open_to_buyers(row))
 
     def record_payment(self, provider: str, tx_id: str, amount: int, content: str, reference: str = "") -> dict | None:
         """Webhook báo tiền vào: nội dung có mã SKM… → xử lý ở đây và trả kết quả; không có mã → None (để
@@ -731,6 +808,7 @@ class MarketStore:
                           (note or order["note"], now, order_id))
             else:
                 raise LicenseError("order_changed", 409)
+            clear_settled(c)
 
     @staticmethod
     def _unfill(c, order):
@@ -1002,9 +1080,7 @@ class MarketApi:
             import web_convert
             return web_convert.convert(body)
         if name in ("sheet", "file"):
-            row = self.community.get(body.get("id"), events=True)
-            if not s.owns(uid, row):
-                raise LicenseError("payment_required", 402)
+            row = s.readable_sheet(uid, body.get("id"))
             import community
             meta = self.community._meta(row)
             events = json.loads(row["events"])

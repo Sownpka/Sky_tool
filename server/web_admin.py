@@ -276,8 +276,8 @@ class AdminApi:
         page = min(max(page if isinstance(page, int) and not isinstance(page, bool) else 1, 1), pages)
         order = "reports DESC, s.id DESC" if reported else "s.id DESC"
         rows = self._c.execute(
-            f"SELECT s.id, s.title, s.artist, s.status, s.reviewed, s.notes, s.downloads, s.created_at, "
-            f"u.username AS uploader, {community._LIKES} AS likes, "
+            f"SELECT s.id, s.title, s.artist, s.status, s.reviewed = 1 AS reviewed, s.notes, s.downloads, "
+            f"s.created_at, u.username AS uploader, {community._LIKES} AS likes, "
             f"(SELECT COUNT(*) FROM sheet_reports r WHERE r.sheet_id = s.id) AS reports "
             f"FROM sheets s JOIN users u ON u.id = s.user_id {cond} ORDER BY {order} LIMIT ? OFFSET ?",
             args + [ADMIN_PAGE, (page - 1) * ADMIN_PAGE]).fetchall()

@@ -112,8 +112,12 @@ còn lại vẫn chạy. File ≤ 2 MB, chỉ đọc trong bộ nhớ.
 đọc được. Xoá tài khoản xoá luôn kho.
 
 Sheet có giá: ai chưa mua chỉ nghe thử / tập `PREVIEW_SECONDS` (20) giây đầu; `GET …/file` trả 402 (app bản cũ báo lỗi
-khi tải sheet bán — người mua tải trên web). Sheet đã có người mua không xoá được. Xoá tài khoản xoá hồ sơ creator +
-tài khoản nhận tiền, đơn chợ được giữ (bỏ gắn tài khoản) để đối soát. Test: `python -m unittest tests.test_market`.
+khi tải sheet bán — người mua tải trên web). Sheet đã có người mua không xoá được (`has_sales`); có đơn chưa trả ≤ 3 ngày
+hoặc đơn đã báo chuyển khoản ≤ 30 ngày thì tạm chưa xoá được (`has_orders`). Đơn đã báo chuyển khoản: đổi giá không huỷ đơn,
+người mua huỷ được sau 3 ngày (`order_claimed` nếu sớm hơn). Tiền về cho sheet không còn (đã xoá / gỡ / creator xoá tài
+khoản) → đơn `refund`, hiện ở «Cần xử lý». Bài tự ẩn vì báo cáo: người đã mua vẫn tải được; bài chủ app ẩn / gỡ thì không.
+Xoá tài khoản xoá hồ sơ creator + tài khoản nhận tiền; sheet đã bán giữ lại cho người mua (ẩn, thôi bán, tên `deleted-…`);
+đơn chợ được giữ (bỏ gắn tài khoản) để đối soát, lý do khiếu nại + tài khoản hoàn tiền của người mua xoá khi đơn xong. Test: `python -m unittest tests.test_market`.
 
 ## Cài lần đầu (trên home server)
 
@@ -220,13 +224,14 @@ python admin.py community --reported          # bài có báo cáo (số #, tr�
 python admin.py community-reports 12          # lý do + ghi chú từng báo cáo
 python admin.py community-show 12             # báo cáo sai → hiện lại (xoá báo cáo)
 python admin.py community-remove 12           # gỡ hẳn (vd chủ bản quyền yêu cầu), không ai đăng lại được bài đó
-python admin.py community-hide 12             # tự ẩn tay
+python admin.py community-hide 12             # tự ẩn tay (người đã mua cũng không tải được)
 python admin.py community-delete 12           # xoá hẳn khỏi DB (đăng lại được)
 python admin.py community-comments --sheet 12 # bình luận mới nhất (lọc --sheet / --user)
 python admin.py community-comment-delete 345  # xoá 1 bình luận
 ```
 
-`delete-user` xoá luôn bài, lượt thích, báo cáo, bình luận và điểm chấm của tài khoản đó.
+`delete-user` xoá luôn bài (trừ sheet đã có người mua, xem chợ sheet ở trên), lượt thích, báo cáo, bình luận và điểm chấm
+của tài khoản đó. Creator còn tiền chưa trả thì lệnh nhắc trả trước.
 
 **Triển khai:** ngoài `*.py` (và các file convert của app ở trên, cho Convert trên web), chép nội dung `sky_web/site/` vào `~/server/sky-license/app/web/` (container đọc
 `/app/web`). Không cần đổi Dockerfile hay docker-compose. Bảng mới tự tạo lúc máy chủ khởi động.

@@ -765,6 +765,11 @@ STRINGS = {
     "com_err_seller_unavailable": ("Người bán hiện không nhận đơn mới.", "The seller isn't taking new orders."),
     "com_err_too_many_orders": ("Bạn có quá nhiều đơn chờ chuyển khoản — huỷ bớt đơn cũ trên web.",
                                 "Too many unpaid orders — cancel some on the website."),
+    "com_err_order_claimed": ("Bạn đã báo chuyển khoản nên chưa huỷ được đơn này. Nếu bấm nhầm, 3 ngày sau lúc báo sẽ huỷ được.",
+                              "You reported the transfer, so this order can't be cancelled yet. If that was a mistake, "
+                              "you can cancel 3 days after reporting it."),
+    "com_err_has_orders": ("Sheet đang có người mua chờ thanh toán nên chưa xoá được — thử lại sau vài ngày.",
+                           "A buyer is paying for this sheet, so it can't be deleted yet — try again in a few days."),
     "com_err_order_changed": ("Đơn vừa đổi trạng thái — bấm Tải lại.", "The order just changed — press Reload."),
 
     # --- Sheet trả phí (chợ sheet) ---

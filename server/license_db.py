@@ -40,6 +40,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{3,32}$")
 MAX_NOTE = 200
 MIN_PASSWORD = 6
 MAX_PASSWORD = 128
+DELETED_PW = "deleted"   # pw_hash của dòng users còn lại sau khi creator đã bán sheet xoá tài khoản (không đăng nhập được)
 # Phiên đăng nhập: hết hạn SESSION_DAYS ngày sau lúc đăng nhập (dù vẫn dùng), hoặc sớm hơn nếu bỏ không quá
 # SESSION_IDLE_DAYS ngày (mỗi lần dùng được gia hạn, ghi DB tối đa 1 lần / SESSION_RENEW_SECONDS)
 SESSION_DAYS = 30
@@ -855,15 +856,15 @@ class LicenseDB:
         Xoá hẳn tài khoản theo yêu cầu của khách (chính sách quyền riêng tư): tài khoản, phiên đăng nhập,
         code đã gắn, yêu cầu cấp lại, yêu cầu nâng cấp, đơn + giao dịch thanh toán, sheet đã đăng lên cộng đồng + lượt thích / báo cáo /
         bình luận / chấm điểm, báo lỗi đã gửi khi đăng nhập
-        (ON DELETE CASCADE). Trả về số dòng đã xoá theo
+        (ON DELETE CASCADE). Creator đã bán sheet: xem _anonymize_creator. Trả về số dòng đã xoá theo
         bảng, "images" = tên file ảnh chuyển khoản và "bug_files" = file đính kèm báo lỗi để nơi gọi xoá file
-        trong payments/ và bug_reports/.
+        trong payments/ và bug_reports/; "sheets_kept" = số sheet giữ lại cho người mua.
         """
-        user = self.find_user(username)
-        if not user:
-            raise LicenseError("no_such_user", 404)
-        uid = user["id"]
         with self._tx() as c:
+            user = c.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+            if not user:
+                raise LicenseError("no_such_user", 404)
+            uid = user["id"]
             # Bảng cộng đồng (community.py) chỉ có khi máy chủ đã chạy bản có thư viện cộng đồng
             existing = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             counts = {table: c.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", (uid,)).fetchone()[0]
@@ -875,8 +876,66 @@ class LicenseDB:
             bug_files = [r["name"] for r in c.execute(
                 "SELECT f.name FROM bug_files f JOIN bug_reports b ON b.id = f.report_id WHERE b.user_id = ?",
                 (uid,))] if "bug_files" in existing else []
-            c.execute("DELETE FROM users WHERE id = ?", (uid,))
-        return {"username": user["username"], **counts, "images": images, "bug_files": bug_files}
+            market = None
+            kept = []
+            if {"sheets", "market_orders"} <= existing:
+                import market  # import muộn: market import license_db
+                marks = ",".join("?" * len(market.OWNED))
+                kept = c.execute(
+                    "SELECT * FROM sheets s WHERE s.user_id = ? AND s.status != 'removed' AND EXISTS (SELECT 1 FROM "
+                    "market_orders o WHERE o.sheet_id = s.id AND o.buyer_id IS NOT NULL AND o.buyer_id != ? "
+                    f"AND o.status IN ({marks}))", (uid, uid, *market.OWNED)).fetchall()
+                # Thôi bán: đơn chưa trả thì huỷ; đơn đã báo chuyển khoản để chủ app đối chiếu (tiền về → chờ hoàn)
+                c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE creator_id = ? "
+                          "AND kind = 'sheet' AND status = 'pending' AND claimed_at IS NULL", (int(time.time()), uid))
+            if kept or (market and self._owed(c, uid)):
+                self._anonymize_creator(c, uid, kept, existing)
+            else:
+                c.execute("DELETE FROM users WHERE id = ?", (uid,))
+            if market:
+                market.clear_settled(c)
+        counts["sheets"] -= len(kept)
+        return {"username": user["username"], **counts, "sheets_kept": len(kept), "images": images,
+                "bug_files": bug_files}
+
+    @staticmethod
+    def _owed(c, uid: int) -> int:
+        return c.execute("SELECT COALESCE(SUM(amount), 0) FROM market_orders WHERE creator_id = ? "
+                         "AND status IN ('held', 'disputed', 'released')", (uid,)).fetchone()[0]
+
+    def creator_owed(self, username: str) -> int:
+        """Tiền chợ sheet web còn giữ / chưa trả cho creator này (xem trước khi xoá tài khoản)."""
+        user = self.find_user(username)
+        has_market = self._conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'market_orders'").fetchone()
+        return self._owed(self._conn, user["id"]) if user and has_market else 0
+
+    @staticmethod
+    def _anonymize_creator(c, uid: int, kept: list, existing: set) -> None:
+        """Xoá tài khoản creator có sheet đã bán hoặc còn tiền chưa trả. sheets.user_id là NOT NULL + CASCADE nên không
+        xoá dòng users mà đổi nó thành dòng trống (tên "deleted-…", không Google / email / mật khẩu, khoá). Mọi dữ
+        liệu khác xử lý đúng như khi xoá: cột CASCADE → xoá dòng, cột SET NULL → bỏ gắn. Chỉ còn sheet đã bán (ẩn,
+        không mô tả) và số tài khoản trống trong market_orders.creator_id để đối soát / trả tiền."""
+        import community
+        hide = [(community.AUTO_HIDDEN if community.open_to_buyers(c, s) else 1,
+                 community.fold(f"{s['title']} {s['artist']}"), s["id"]) for s in kept]
+        ids = [s["id"] for s in kept]
+        for table in sorted(existing):
+            for fk in c.execute(f"PRAGMA foreign_key_list({table})").fetchall():
+                if fk["table"] != "users" or (table, fk["from"]) == ("market_orders", "creator_id"):
+                    continue
+                if fk["on_delete"] != "CASCADE":
+                    c.execute(f"UPDATE {table} SET {fk['from']} = NULL WHERE {fk['from']} = ?", (uid,))
+                elif table == "sheets":
+                    c.execute(f"DELETE FROM sheets WHERE user_id = ? AND id NOT IN ({','.join('?' * len(ids))})",
+                              (uid, *ids))
+                else:
+                    c.execute(f"DELETE FROM {table} WHERE {fk['from']} = ?", (uid,))
+        c.executemany("UPDATE sheets SET status = 'hidden', reviewed = ?, search = ?, description = '' WHERE id = ?", hide)
+        name = "deleted-" + secrets.token_hex(4)
+        while c.execute("SELECT 1 FROM users WHERE username = ?", (name,)).fetchone():
+            name = "deleted-" + secrets.token_hex(4)
+        c.execute("UPDATE users SET username = ?, pw_hash = ?, created_at = ?, disabled = 1, google_sub = NULL, "
+                  "email = '' WHERE id = ?", (name, DELETED_PW, int(time.time()), uid))
 
     def set_password(self, username: str, password: str) -> None:
         user = self.find_user(username)

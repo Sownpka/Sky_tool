@@ -3,7 +3,8 @@ community.py
 ------------
 Thư viện sheet cộng đồng trên máy chủ license: người dùng đăng sheet Sky, ai cũng xem / nghe thử / tải về.
 Dùng chung DB (licenses.db) và tài khoản với license_db, nên xoá tài khoản (admin.py delete-user) cũng xoá
-luôn bài đã đăng, lượt thích và báo cáo của tài khoản đó (ON DELETE CASCADE).
+luôn bài đã đăng, lượt thích và báo cáo của tài khoản đó (ON DELETE CASCADE) — trừ sheet đã có người mua: giữ lại
+(ẩn, bỏ tên người đăng + mô tả, thôi bán) để người mua vẫn tải được.
 
 Quy tắc:
   - Tài khoản đã đăng nhập mới được đăng bài (tối đa MAX_UPLOADS_PER_DAY bài / 24 giờ). Xem, tải thì không cần.
@@ -24,7 +25,8 @@ Quy tắc:
     Bán sheet bắt buộc creator đồng ý cho nghe thử (cột preview_ok = 1, lỗi "preview_consent" nếu thiếu).
   - Nghe thử ngoài danh sách: GET /api/community/sheets/<id>/preview → market.PREVIEW_SECONDS giây đầu của MỌI bài
     (bài miễn phí luôn được; bài bán chỉ khi preview_ok).
-    Sheet đã có người mua không xoá được (has_sales). Lời xin sheet đang có thưởng: gắn sheet qua market (bounty-submit).
+    Sheet đã có người mua không xoá được (has_sales), đang có đơn chờ tiền thì tạm chưa xoá được (has_orders).
+    Lời xin sheet đang có thưởng: gắn sheet qua market (bounty-submit).
   - Yêu cầu bài (sheet_requests): tài khoản đăng tên bài muốn có sheet (tối đa MAX_REQUESTS_PER_DAY / 24 giờ),
     người khác bỏ phiếu (+1). Người yêu cầu hoặc người đăng sheet gắn 1 sheet công khai vào → "đã có sheet".
     Sheet gắn vào bị ẩn / xoá thì yêu cầu tự mở lại. Người yêu cầu tự xoá được; chủ app xoá bằng
@@ -44,7 +46,7 @@ import time
 import unicodedata
 from urllib.parse import parse_qs
 
-from license_db import LicenseDB, LicenseError
+from license_db import DELETED_PW, LicenseDB, LicenseError
 
 KEY_LAYOUT = ["y", "u", "i", "o", "p", "h", "j", "k", "l", ";", "n", "m", ",", ".", "/"]  # = midi_converter
 KEY_INDEX = {k: i for i, k in enumerate(KEY_LAYOUT)}
@@ -101,6 +103,9 @@ SORTS = {
     "rated": (f"(COALESCE(rating, 0) * ratings + {RATING_PRIOR[0] * RATING_PRIOR[1]}) / (ratings + {RATING_PRIOR[1]}) "
               "DESC, ratings DESC, s.id DESC"),
 }
+# Cột sheets.reviewed: 0 = chưa duyệt, 1 = chủ app đã quyết (cho hiện lại / tự tay ẩn), 2 = máy chủ ẩn (đủ báo cáo, hoặc
+# creator xoá tài khoản) → người đã mua vẫn tải được
+AUTO_HIDDEN = 2
 REPORT_REASONS = ("wrong", "spam", "copyright", "other")
 
 SCHEMA = """
@@ -117,7 +122,7 @@ CREATE TABLE IF NOT EXISTS sheets (
     sha         TEXT NOT NULL,                -- băm chuỗi nốt → chặn đăng trùng
     status      TEXT NOT NULL DEFAULT 'public',  -- public | hidden (bị báo cáo, chờ xem) | removed (chủ app gỡ)
     downloads   INTEGER NOT NULL DEFAULT 0,
-    reviewed    INTEGER NOT NULL DEFAULT 0,   -- 1 = chủ app đã duyệt hiện lại → không tự ẩn nữa
+    reviewed    INTEGER NOT NULL DEFAULT 0,   -- 1 = chủ app đã duyệt → không tự ẩn nữa; 2 = AUTO_HIDDEN
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
 );
@@ -374,6 +379,17 @@ def voter_for(db: LicenseDB, body: dict) -> tuple[str, int]:
     return f"u:{user['id']}", user["id"]
 
 
+def open_to_buyers(c, row) -> bool:
+    """Người đã mua còn tải được sheet không: bài công khai hoặc bị máy chủ ẩn. Chủ app ẩn / gỡ → không. Bài ẩn từ
+    trước khi có AUTO_HIDDEN (reviewed = 0) không ghi ai ẩn: đủ REPORT_HIDE báo cáo mới coi là tự ẩn, còn lại chặn."""
+    if row["status"] != "hidden":
+        return row["status"] == "public"
+    if row["reviewed"]:
+        return row["reviewed"] == AUTO_HIDDEN
+    return c.execute("SELECT COUNT(*) FROM sheet_reports WHERE sheet_id = ?",
+                     (row["id"],)).fetchone()[0] >= REPORT_HIDE
+
+
 # ------------------------------------------------------------------ dữ liệu
 
 class CommunityStore:
@@ -515,6 +531,9 @@ class CommunityStore:
             raise LicenseError("not_found", 404)
         return row
 
+    def open_to_buyers(self, row) -> bool:
+        return open_to_buyers(self._c, row)
+
     def detail(self, sheet_id) -> tuple[dict, list]:
         row = self.get(sheet_id, events=True)
         return self._meta(row), json.loads(row["events"])
@@ -606,15 +625,21 @@ class CommunityStore:
         return self._meta(self.get(row["id"], include_hidden=True), with_status=True)
 
     def delete_own(self, user_id: int, sheet_id) -> None:
-        row = self._own(user_id, sheet_id)
+        import market
+        now = int(time.time())
         with self.db._tx() as c:
+            row = self._own(user_id, sheet_id)
             if c.execute("SELECT 1 FROM market_orders WHERE sheet_id = ? AND status IN "
                          "('held', 'disputed', 'released', 'paid_out') LIMIT 1", (row["id"],)).fetchone():
                 raise LicenseError("has_sales", 409)  # đã có người mua → giữ bài để họ vẫn tải được
+            if market.sheet_awaits_payment(c, row["id"], now):
+                raise LicenseError("has_orders", 409)  # tiền có thể đang trên đường về
+            c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE sheet_id = ? "
+                      "AND status = 'pending'", (now, row["id"]))  # đơn bỏ quên; tiền về muộn → chờ hoàn (market)
             if row["status"] == "hidden":
                 # Đang bị ẩn vì báo cáo → giữ dấu (removed) để không xoá rồi đăng lại né việc bị ẩn
                 c.execute("UPDATE sheets SET status = 'removed', updated_at = ? WHERE id = ?",
-                          (int(time.time()), row["id"]))
+                          (now, row["id"]))
             else:
                 c.execute("DELETE FROM sheets WHERE id = ?", (row["id"],))
 
@@ -645,7 +670,8 @@ class CommunityStore:
                           "WHERE r.sheet_id = ? AND u.created_at <= ?",
                           (row["id"], int(time.time()) - REPORTER_MIN_AGE)).fetchone()[0]
             if n >= REPORT_HIDE and not row["reviewed"]:
-                c.execute("UPDATE sheets SET status = 'hidden' WHERE id = ? AND status = 'public'", (row["id"],))
+                c.execute("UPDATE sheets SET status = 'hidden', reviewed = ? WHERE id = ? AND status = 'public' "
+                          "AND reviewed = 0", (AUTO_HIDDEN, row["id"]))
                 return True
         return False
 
@@ -909,11 +935,17 @@ class CommunityStore:
                                "ORDER BY id", (sheet_id,)).fetchall()
 
     def admin_set_status(self, sheet_id: int, status: str) -> None:
-        """public (hiện lại — xoá hết báo cáo để không tự ẩn lại ngay) / hidden / removed."""
-        self.get(sheet_id, include_hidden=True)
+        """public (hiện lại — xoá hết báo cáo để không tự ẩn lại ngay) / hidden (ẩn tay: người đã mua
+        cũng không tải được) / removed."""
+        row = self.get(sheet_id, include_hidden=True)
         with self.db._tx() as c:
+            if status == "public" and c.execute("SELECT 1 FROM users WHERE id = ? AND pw_hash = ?",
+                                                (row["user_id"], DELETED_PW)).fetchone():
+                raise LicenseError("owner_deleted", 409)  # creator đã xoá tài khoản: chỉ còn cho người đã mua
             c.execute("UPDATE sheets SET status = ?, updated_at = ? WHERE id = ?", (status, int(time.time()),
                                                                                  int(sheet_id)))
+            if status == "hidden":
+                c.execute("UPDATE sheets SET reviewed = 1 WHERE id = ?", (int(sheet_id),))
             if status == "public":  # đã duyệt: báo cáo sau này vẫn ghi (admin xem được) nhưng không tự ẩn nữa
                 c.execute("UPDATE sheets SET reviewed = 1 WHERE id = ?", (int(sheet_id),))
                 c.execute("DELETE FROM sheet_reports WHERE sheet_id = ?", (int(sheet_id),))

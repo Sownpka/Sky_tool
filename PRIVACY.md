@@ -81,7 +81,9 @@ không cần tài khoản.
 - **Sheet bạn đăng**: nốt nhạc, tên bài, ca sĩ, mô tả — hiện **công khai** cho mọi người, kèm tên đăng nhập
   của bạn và ngày đăng. Giữ tới khi bạn tự xoá bài (trang web, mục «Bài của tôi») hoặc xoá tài khoản. Bài bị
   gỡ vì vi phạm (vd bản quyền), hoặc bài bạn tự xoá trong lúc đang bị ẩn vì báo cáo, không còn hiện nhưng vẫn
-  được giữ trên máy chủ để chặn đăng lại đúng bài đó (xoá tài khoản thì xoá hết).
+  được giữ trên máy chủ để chặn đăng lại đúng bài đó (xoá tài khoản thì xoá hết). Riêng **sheet đã có người mua**
+  thì không tự xoá được; khi bạn xoá tài khoản, bài đó thôi bán, không còn hiện công khai, bỏ tên đăng nhập và mô tả,
+  chỉ giữ nốt nhạc, tên bài, ca sĩ để người đã mua vẫn tải được.
 - **Lượt thích** (cần đăng nhập): gắn với tài khoản. Chỉ số lượt thích được công khai, không công khai ai đã
   thích. Giữ tới khi bạn bỏ thích hoặc xoá tài khoản.
 - **Báo cáo** (cần đăng nhập): lý do và ghi chú bạn gõ, gắn với tài khoản. Chỉ nhà phát triển xem. Giữ tới
@@ -108,7 +110,8 @@ không cần tài khoản.
   trạng thái, mã đơn (nội dung chuyển khoản), lý do khiếu nại và tài khoản nhận hoàn tiền nếu bạn ghi. Người mua và
   creator của đơn thấy đơn đó; nhà phát triển thấy tất cả để xử lý. Giao dịch ngân hàng báo về cho đơn (số tiền, nội
   dung, mã tham chiếu) chỉ nhà phát triển xem. Đơn và giao dịch được **giữ để đối soát tiền** kể cả sau khi bạn xoá
-  tài khoản, lúc đó không còn gắn với tên tài khoản.
+  tài khoản, lúc đó không còn gắn với tên tài khoản. Lý do khiếu nại và tài khoản nhận hoàn tiền bạn ghi thì bị xoá
+  khi bạn xoá tài khoản; đơn còn đang giữ tiền, khiếu nại hoặc chờ hoàn tiền thì giữ tới khi xử lý xong rồi xoá.
 - **File nhạc khi Convert trên web** (MIDI, MusicXML, .eop — trang Convert): gửi lên máy chủ để convert
   thành sheet, máy chủ chỉ đọc trong bộ nhớ rồi bỏ, **không lưu** file. Sheet ra chỉ được lưu khi bạn bấm đăng hoặc lưu
   vào kho sheet.
@@ -181,7 +184,7 @@ mức ít nhất cần thiết.
 - **Xoá tài khoản**: chúng tôi xoá tài khoản, code, các yêu cầu, ảnh chuyển khoản, mã đơn và giao dịch thanh
   toán, sheet bạn đã đăng lên
   cộng đồng cùng lượt thích, báo cáo, bình luận, điểm chấm, lời xin sheet, phiếu +1, hồ sơ creator, tài khoản
-  nhận tiền, kho sheet, báo lỗi đã gửi của bạn (đơn chợ sheet được giữ ẩn danh để đối soát) chậm nhất 72 giờ sau khi xác minh bạn là chủ tài khoản. Bản sao lưu cũ tự hết theo chu kỳ sao lưu. Lưu ý: xoá tài khoản thì
+  nhận tiền, kho sheet, báo lỗi đã gửi của bạn (sheet đã có người mua và đơn chợ sheet được giữ ẩn danh, xem mục 3) chậm nhất 72 giờ sau khi xác minh bạn là chủ tài khoản. Bản sao lưu cũ tự hết theo chu kỳ sao lưu. Lưu ý: xoá tài khoản thì
   mất luôn quyền Convert / Sửa nốt đã mở khoá.
 - **Rút lại đồng ý**: đăng xuất / ngừng dùng tài khoản bất cứ lúc nào (khi đó app không mở được nữa, trang
   web vẫn xem và tải sheet được không cần tài khoản). Sheet đã đăng thì bạn tự sửa hoặc xoá được bất cứ lúc nào trên trang web («Bài của tôi»).
@@ -285,7 +288,9 @@ downloading sheets need no account.
   the upload date. Kept until you delete the sheet (website, “My sheets”) or delete your account. A sheet
   taken down for a violation (e.g. copyright), or one you delete while it is hidden after reports, is no
   longer shown but stays on the server so the same sheet can't be uploaded again (deleting your account
-  removes it).
+  removes it). **Sheets that someone has bought** are the exception: you can't delete them yourself, and when you delete
+  your account they are no longer sold or shown publicly and your username and description are removed; only the notes,
+  title and artist are kept so that buyers can still download them.
 - **Likes** (sign-in needed): linked to your account. Only the like count is public, not who liked. Kept
   until you unlike or delete your account.
 - **Reports** (sign-in needed): the reason and note you type, linked to your account. Only the developer
@@ -314,6 +319,8 @@ downloading sheets need no account.
   The buyer and the creator of an order can see it; the developer sees all orders to handle them. Bank transactions
   reported for an order (amount, message, reference) are seen only by the developer. Orders and transactions are
   **kept for accounting** even after you delete your account; they are then no longer linked to your username.
+  The complaint reason and refund account you gave are erased when you delete your account; for an order whose payment
+  is still held, disputed or waiting for a refund, they are kept until it is settled and then erased.
 - **Music files converted on the website** (MIDI, MusicXML, .eop — the Convert page): sent to the server to be
   converted into a sheet; the server reads them in memory and discards them, **without saving** the file. The resulting
   sheet is only stored when you post it or save it to your sheet vault.
@@ -388,7 +395,7 @@ data as needed.
 - **Delete your account**: we delete the account, codes, requests, payment screenshots, payment orders and
   transfers, the sheets you
   uploaded to the community and your likes, reports, comments, ratings, song requests, votes, creator profile,
-  payout account, sheet vault, bug reports (marketplace orders are kept, unlinked, for accounting) within 72 hours of confirming you own the account. Old backups expire with the backup cycle. Deleting the account also
+  payout account, sheet vault, bug reports (sheets that someone has bought and marketplace orders are kept, unlinked; see section 3) within 72 hours of confirming you own the account. Old backups expire with the backup cycle. Deleting the account also
   removes the Convert / Edit notes unlock you paid for.
 - **Withdraw consent**: sign out / stop using the account at any time (the app then can't be opened; the
   website still lets you browse and download sheets without an account).

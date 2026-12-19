@@ -327,7 +327,12 @@ def cmd_delete_user(args):
         raise LicenseError("no_such_user", 404)
     if not args.yes:
         print(f"Sẽ XOÁ HẲN tài khoản «{args.username}»: phiên đăng nhập, code, yêu cầu cấp lại, yêu cầu nâng cấp, "
-              "ảnh chuyển khoản, báo lỗi đã gửi và sheet đã đăng lên cộng đồng. Không khôi phục được.")
+              "ảnh chuyển khoản, báo lỗi đã gửi và sheet đã đăng lên cộng đồng (sheet đã có người mua: giữ lại ẩn danh "
+              "cho người mua). Không khôi phục được.")
+        owed = db.creator_owed(args.username)
+        if owed:
+            print(f"CHÚ Ý: web còn giữ / chưa trả creator này {owed:,}đ. Xoá là mất luôn số tài khoản nhận tiền — nên trả "
+                  "trước ở trang quản trị (Trả creator).")
         try:
             typed = input("Gõ lại tên tài khoản để xác nhận: ").strip()
         except EOFError:
@@ -354,6 +359,8 @@ def cmd_delete_user(args):
           f"{result['sheet_likes']} lượt thích, {result['sheet_reports']} báo cáo, "
           f"{result['sheet_comments']} bình luận, {result['sheet_ratings']} lượt chấm điểm, "
           f"{result['bug_reports']} báo lỗi ({len(result['bug_files'])} file).")
+    if result["sheets_kept"]:
+        print(f"Giữ lại {result['sheets_kept']} sheet đã có người mua: đã ẩn, thôi bán, bỏ tên người đăng.")
     print("Lưu ý: bản sao lưu cũ của data/ vẫn còn dữ liệu này tới khi bản sao lưu đó bị xoá.")
 
 
@@ -628,6 +635,7 @@ def cmd_community_delete(args):
 ERRORS = {
     "no_such_user": "Không có tài khoản này.",
     "not_found": "Không có sheet cộng đồng nào với số này.",
+    "owner_deleted": "Người đăng đã xoá tài khoản: sheet chỉ còn cho người đã mua, không hiện lại được.",
     "no_such_comment": "Không có bình luận nào với số này.",
     "no_such_bug": "Không có báo lỗi nào với số này.",
     "no_such_request": "Không có yêu cầu bài nào với số này.",
