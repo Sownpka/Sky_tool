@@ -113,21 +113,10 @@ python -m unittest tests.test_playlists     # yêu thích + playlist
 
 Phiên bản lấy từ `APP_VERSION` trong `app_config.py`.
 
-Ký số (giảm cảnh báo SmartScreen / Chrome / Edge) — đặt trước khi chạy 2 lệnh trên, cả hai tự ký:
+### Build trên GitHub Actions
 
 ```powershell
-$env:SKY_SIGN_THUMBPRINT = "<SHA1 chứng chỉ ký code trong kho chứng chỉ>"   # hoặc:
-$env:SKY_SIGN_PFX = "C:\duong\dan\cert.pfx"; $env:SKY_SIGN_PFX_PASSWORD = "<mật khẩu>"
-$env:SKY_SIGN_REQUIRED = "1"         # bản phát hành: báo lỗi nếu quên cấu hình ký
-```
-
-### Build và ký trên GitHub Actions (SignPath)
-
-Cần cấu hình SignPath trước (xem đầu file `.github/workflows/release.yml`). `none` = build thử, không ký.
-
-```powershell
-gh workflow run release.yml -R Sownpka/Sky_tool -f signing=none
-gh workflow run release.yml -R Sownpka/Sky_tool -f signing=release-signing   # rồi duyệt 2 yêu cầu ký trên SignPath
+gh workflow run release.yml -R Sownpka/Sky_tool
 gh run download -R Sownpka/Sky_tool -n SkyAutoPlayer -D dist                 # tải bản đã build về dist\
 ```
 

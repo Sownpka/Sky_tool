@@ -50,8 +50,8 @@
 3. **Tự cập nhật:** khi có bản mới, app hiện thông báo. Bấm **Cập nhật ngay** là app tự tải, cài rồi mở lại (bài hát và cài đặt vẫn giữ nguyên).
 
 > Windows SmartScreen có thể cảnh báo vì file chưa ký số → bấm **More info → Run anyway**.
-> Nếu là **Smart App Control** («Kiểm soát Ứng dụng Thông minh») chặn thì không có nút bỏ qua: hãy chờ bản đã ký số
-> (xem [Chính sách ký số](CODE_SIGNING_POLICY.md)).
+> Nếu là **Smart App Control** («Kiểm soát Ứng dụng Thông minh») chặn thì không có nút bỏ qua: bản cài không ký số
+> nên thường không chạy được trên máy bật tính năng này, có thể thử chạy từ source (cách 2).
 > Một số phần mềm diệt virus có thể báo nhầm vì app giả lập bàn phím; **toàn bộ mã nguồn công khai ở repo này** — bạn có thể đọc code hoặc chạy từ source (cách 2) để tự kiểm tra.
 
 **Cách 2 — chạy từ source (Python 3.10+):**
@@ -163,15 +163,8 @@ Nếu đã đổi keybind trong game, sửa `DEFAULT_KEY_LAYOUT` trong `midi_con
 Issue và pull request đều được chào đón. Comment, docstring và chuỗi giao diện viết bằng tiếng Việt; chuỗi giao diện song ngữ nằm trong `i18n.py`.
 Build app: chạy `build.bat` (biên dịch bằng Nuitka sang mã máy native) → thư mục `dist\SkyAutoPlayer\` (bản standalone, không dùng onefile vì exe tự giải nén hay bị antivirus báo nhầm).
 Tạo trình cài đặt: cài [Inno Setup](https://jrsoftware.org/isdl.php) 6.5+ rồi chạy `installer\build_installer.bat` → `dist\SkyAutoPlayer-Setup.exe`.
-Ký số bằng chứng chỉ riêng: đặt `SKY_SIGN_THUMBPRINT` (hoặc `SKY_SIGN_PFX` + `SKY_SIGN_PFX_PASSWORD`) trước khi build — cả hai script tự ký app, trình cài và trình gỡ. Chi tiết trong `installer\sign_files.ps1`.
 Phát hành bản cập nhật cho app đã cài: tăng `APP_VERSION` trong `app_config.py`, build lại, rồi chạy `installer\publish_update.ps1` (xem `server/README.md`).
-Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases) tới 1.0.22 build trên máy của chủ dự án. Từ 1.0.23 build trên GitHub Actions bằng workflow [release.yml](.github/workflows/release.yml), và được ký số khi dự án được SignPath Foundation chấp nhận.
-
-### Code signing policy / Chính sách ký số
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-— áp dụng khi dự án được chấp nhận; các bản tới 1.0.24 chưa ký số. Vai trò, file được ký và quyền riêng tư:
-[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases) tới 1.0.22 build trên máy của chủ dự án. Từ 1.0.23 build trên GitHub Actions bằng workflow [release.yml](.github/workflows/release.yml).
 
 ---
 
@@ -208,8 +201,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 **Option 1 — installer (recommended):** download `SkyAutoPlayer-Setup.exe` from the [download page](https://sky.hxnos.com/#/download) (it lists the SHA-256 so you can verify the file) or from [GitHub Releases](https://github.com/Sownpka/Sky_tool/releases/latest), run it and **choose the install language** (Vietnamese / English). The app then runs in that language. It installs per-user — no admin needed.
 When a new version is out, the app tells you — click **Update now** and it downloads, installs and reopens itself (your songs and settings are kept).
 
-SmartScreen may warn if the file is unsigned → **More info → Run anyway**. **Smart App Control** has no such button: wait for
-a signed release (see the [code signing policy](CODE_SIGNING_POLICY.md)).
+SmartScreen may warn because the installer is not code-signed → **More info → Run anyway**. **Smart App Control** has no such button:
+the installer usually will not run on PCs where it is on, so try running from source instead (option 2).
 
 **Option 2 — from source (Python 3.10+):**
 
@@ -243,12 +236,6 @@ adjusted because their pitch is not on the grid; select one and type the right k
 `Space` previews from the cursor, `Ctrl+S` saves.
 
 Command-line usage and troubleshooting are the same as the Vietnamese section above.
-
-### Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-— in effect once the project is accepted; releases up to 1.0.24 are not signed. Team roles, what is signed and privacy:
-[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
 

@@ -13,8 +13,7 @@
 ;
 ; Build: chạy build_installer.bat (cần đã có thư mục ..\dist\SkyAutoPlayer\ từ build.bat — bản Nuitka
 ; standalone, không dùng onefile vì exe tự giải nén vào %TEMP% hay bị antivirus / SmartScreen nghi ngờ).
-; build_installer.bat truyền /DMyAppVersion=<APP_VERSION trong app_config.py>, và khi đã cấu hình chứng chỉ
-; ký số (xem sign_files.ps1) thì truyền thêm /DSignToolName=sky + /Ssky=... để ký trình cài lẫn trình gỡ.
+; build_installer.bat truyền /DMyAppVersion=<APP_VERSION trong app_config.py>.
 ; ===========================================================================
 
 ; MyAppName / MyAppId ghi đè được bằng /D... chỉ để cài thử một bản tách biệt (không đụng bản đã cài thật)
@@ -37,7 +36,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 VersionInfoVersion={#MyAppVersion}
-; Cùng chuỗi với SkyAutoPlayer.exe (Nuitka ghi đủ 4 số) — SignPath đòi mọi file của 1 bản có product version giống nhau
+; Cùng chuỗi với SkyAutoPlayer.exe (Nuitka ghi đủ 4 số)
 VersionInfoProductTextVersion={#MyAppVersion}.0
 ; Cài không cần admin -> {autopf} = %LOCALAPPDATA%\Programs
 PrivilegesRequired=lowest
@@ -54,20 +53,10 @@ ShowLanguageDialog=yes
 ; File .exe thành phẩm nằm ở dist\ cạnh thư mục SkyAutoPlayer\
 OutputDir=..\dist
 OutputBaseFilename=SkyAutoPlayer-Setup
-#ifdef SignToolName
-; Ký số trình cài + trình gỡ (unins000.exe) bằng lệnh build_installer.bat truyền qua /S<tên>=...
-SignTool={#SignToolName}
-SignedUninstaller=yes
-#endif
-#ifdef ExternalSigning
-; Ký bằng dịch vụ ngoài (SignPath): Inno để trình gỡ ở thư mục này cho ta ký, rồi biên dịch lại lần 2
-SignedUninstaller=yes
-SignedUninstallerDir=..\dist\uninstaller
-#endif
 
 [Languages]
-; InfoBeforeFile: trang chính sách quyền riêng tư trước khi cài (SignPath Foundation yêu cầu), build_privacy_rtf.py
-; tạo từ PRIVACY.md. Tự cập nhật chạy /SILENT nên không hiện.
+; InfoBeforeFile: trang chính sách quyền riêng tư trước khi cài, build_privacy_rtf.py tạo
+; từ PRIVACY.md. Tự cập nhật chạy /SILENT nên không hiện.
 Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "..\dist\privacy-en.rtf"
 Name: "vi"; MessagesFile: "Vietnamese.isl"; InfoBeforeFile: "..\dist\privacy-vi.rtf"
 

@@ -122,7 +122,7 @@ omr_pack.py         → gói OMR dựng sẵn cho bản .exe (người dùng kh�
                        (server data/omr.json, file SkyAutoPlayer-OMR-<v>.zip). Test: tests/test_omr_pack.py
 instrument.py       → nhạc cụ ảo để nghe thử, phát qua pygame.mixer 44.1 kHz. Bản cài chỉ có "synth" = 15 nốt gảy dây tự tổng
                        hợp (Python thuần). Tiếng mẫu assets/sounds/<nhạc cụ>/<số>.mp3 (19 nhạc cụ, thu từ game, gitignore) KHÔNG
-                       đóng gói (điều kiện SignPath); available_instruments() chỉ liệt kê nhạc cụ đủ file. Chọn ở Thư viện / Tập chơi
+                       đóng gói (không phải mã nguồn mở); available_instruments() chỉ liệt kê nhạc cụ đủ file. Chọn ở Thư viện / Tập chơi
                        (gui._instrument_menu, settings "instrument"); cao độ cố định C4 trưởng như trong game
 sound_pack.py       → gói tiếng .zip: nút «Tải thêm nhạc cụ» dưới ô nhạc cụ (gui._download_sounds, ẩn khi đủ tiếng) tải từ
                        máy chủ qua SoundPack (kế thừa omr_pack.OmrPack: GET /api/sounds, bản tin "t": "sounds" ký khoá cập
@@ -249,12 +249,8 @@ tests/test_license.py → test máy chủ ↔ client thật: python -m unittest 
 build.bat           → Nuitka biên dịch gui.py sang mã máy native (chống dịch ngược: không còn .pyc để
                        decompile) → thư mục dist/SkyAutoPlayer/ (STANDALONE, không onefile: exe tự giải nén vào %TEMP%
                        hay bị antivirus / SmartScreen báo nhầm; Inno đã gói thành 1 file cài). .github/workflows/release.yml
-                       chỉ chạy tay: signing = none / test-signing / release-signing (SignPath Foundation, CODE_SIGNING_POLICY.md,
-                       .signpath/artifact-configurations). 2 yêu cầu ký: app + trình gỡ (.e32, SKY_SIGN_EXTERNAL=1) rồi Setup.
+                       chỉ chạy tay (build + thử cài). KHÔNG ký số Authenticode (SignPath từ chối 2026-12-19, chủ app bỏ hẳn).
                        Nuitka tự đi theo import nên không cần liệt kê module.
-                       Ký số: installer/sign_files.ps1 (signtool) ký mọi exe/dll/pyd chưa ký + Inno ký Setup/unins000 khi
-                       có SKY_SIGN_THUMBPRINT | SKY_SIGN_PFX(+_PASSWORD) | SKY_SIGN_ARGS; không có thì chỉ cảnh báo
-                       (SKY_SIGN_REQUIRED=1 → báo lỗi). CI: secret SIGN_PFX_BASE64 + SIGN_PFX_PASSWORD
 installer/          → trình cài đặt Inno Setup (build_installer.bat → ISCC → dist/SkyAutoPlayer-Setup.exe).
                        SkyAutoPlayer.iss: cài theo người dùng (%LOCALAPPDATA%\Programs), hộp thoại chọn ngôn ngữ cài
                        (vi/en) → ghi {app}/lang.cfg; app đọc lang.cfg (app_config.load_language) để khoá ngôn ngữ,
@@ -362,3 +358,4 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-18 | Chuẩn bị nộp đơn SignPath Foundation: bản cài chỉ còn tiếng tổng hợp, tiếng khác cài bằng gói .zip (sound_pack), workflow build + ký, chính sách ký số | build.bat/installer/release.yml/.signpath/instrument/gui/README/CODE_SIGNING_POLICY | Smart App Control chặn file cài chưa ký số |
 | 2026-12-18 | Gói tiếng nhạc cụ để trên máy chủ, nút «Tải thêm nhạc cụ» ngay dưới ô nhạc cụ nghe thử | sound_pack/omr_pack/gui/i18n/server releases+license_server+admin/sign_update/publish_sound_pack/PRIVACY | Bản cài chỉ còn tiếng tổng hợp; người dùng cần lấy tiếng game dễ dàng |
 | 2026-12-19 | Trình cài đặt hiện chính sách quyền riêng tư theo ngôn ngữ đã chọn; sửa phần tóm tắt chính sách cho khớp app hiện tại | installer build_privacy_rtf+iss+build_installer.bat/PRIVACY/README/CODE_SIGNING_POLICY/test_privacy | SignPath Foundation yêu cầu hiện chính sách khi cài |
+| 2026-12-19 | Bỏ ký số Authenticode: gỡ SignPath, sign_files.ps1, biến SKY_SIGN_*, CODE_SIGNING_POLICY.md và bước ký trong workflow (chữ ký Ed25519 của bản cập nhật vẫn giữ) | build.bat/installer/release.yml/.signpath/README/COMMANDS, sky_web app | SignPath Foundation từ chối vì dự án chưa đủ phổ biến; chủ app không ký số nữa |

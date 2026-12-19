@@ -10,16 +10,13 @@ REM   1) Tao moi truong ao sach .venv-build (chi requirements + nuitka)
 REM      -> tranh keo ca torch/pandas/... da cai san tren may vao exe.
 REM   2) Nuitka bien dich gui.py -> thu muc dist\SkyAutoPlayer\ (standalone).
 REM      Lan dau Nuitka co the tai trinh bien dich MinGW64 (--assume-yes).
-REM   3) Ky so cac file trong thu muc do (installer\sign_files.ps1) neu da
-REM      cau hinh chung chi; chua cau hinh thi bo qua.
 REM
 REM Khong dung --onefile nua: exe tu giai nen vao %%TEMP%% roi chay la kieu
 REM antivirus / SmartScreen hay nghi ngo. Trinh cai dat Inno da dong goi ca
 REM thu muc thanh 1 file nen onefile khong can thiet.
 REM
 REM Ban dong goi KHONG kem assets\sounds (tieng mau thu tu game, khong phai ma nguon
-REM mo - dieu kien cua SignPath Foundation, xem CODE_SIGNING_POLICY.md): app dung tieng
-REM tong hop, nguoi dung tu them goi tieng .zip (sound_pack.py).
+REM mo): app dung tieng tong hop, nguoi dung tu them goi tieng .zip (sound_pack.py).
 REM
 REM Sau do dung installer\build_installer.bat de tao trinh cai dat (Inno Setup).
 REM ===========================================================================
@@ -28,10 +25,10 @@ set VENV=.venv-build
 set OUTDIR=dist\SkyAutoPlayer
 
 if not exist "%VENV%\Scripts\python.exe" (
-  echo [1/3] Tao moi truong build sach %VENV% ...
+  echo [1/2] Tao moi truong build sach %VENV% ...
   python -m venv "%VENV%" || goto :fail
 )
-echo [1/3] Cai thu vien build (requirements + nuitka) ...
+echo [1/2] Cai thu vien build (requirements + nuitka) ...
 "%VENV%\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt nuitka || goto :fail
 
 REM Phien ban lay tu app_config.APP_VERSION (nguon duy nhat - updater so sanh theo so nay)
@@ -44,7 +41,7 @@ if exist "%OUTDIR%" rmdir /s /q "%OUTDIR%"
 if exist "%OUTDIR%.dist" rmdir /s /q "%OUTDIR%.dist"
 if exist "dist\SkyAutoPlayer.exe" del /q "dist\SkyAutoPlayer.exe"
 
-echo [2/3] Bien dich %APPVER% bang Nuitka (lan dau co the tai MinGW, mat vai phut) ...
+echo [2/2] Bien dich %APPVER% bang Nuitka (lan dau co the tai MinGW, mat vai phut) ...
 "%VENV%\Scripts\python.exe" -m nuitka --standalone --assume-yes-for-downloads ^
   --windows-console-mode=disable ^
   --enable-plugin=tk-inter ^
@@ -69,9 +66,6 @@ move "%OUTDIR%.dist" "%OUTDIR%" >nul || goto :fail
 if not exist "%OUTDIR%\SkyAutoPlayer.exe" goto :fail
 if not exist "%OUTDIR%\assets\icon.ico" goto :fail
 
-echo [3/3] Ky so cac file trong %OUTDIR% ...
-powershell -NoProfile -ExecutionPolicy Bypass -File "installer\sign_files.ps1" -Dir "%OUTDIR%" || goto :fail
-
 echo.
 echo Xong! Thu muc: %OUTDIR%\  (chay %OUTDIR%\SkyAutoPlayer.exe)
 echo Tiep theo: chay installer\build_installer.bat de tao trinh cai dat.
@@ -82,5 +76,4 @@ echo.
 echo Build that bai. Kiem tra:
 echo   - Python co trong PATH khong (python --version)
 echo   - Ket noi mang de pip install requirements.txt + nuitka (va tai MinGW lan dau)
-echo   - Neu loi o buoc ky so: xem thong bao cua installer\sign_files.ps1
 exit /b 1

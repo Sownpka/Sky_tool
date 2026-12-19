@@ -3,13 +3,6 @@ REM ===========================================================================
 REM Tao trinh cai dat SkyAutoPlayer-Setup.exe tu Inno Setup script.
 REM Can: Inno Setup 6.5 tro len (da test voi 7.1.1) (https://jrsoftware.org/isdl.php) -> ISCC.exe
 REM Truoc do phai chay build.bat o thu muc goc de co thu muc dist\SkyAutoPlayer\
-REM
-REM Ky so: neu da dat SKY_SIGN_THUMBPRINT / SKY_SIGN_PFX / SKY_SIGN_ARGS (xem sign_files.ps1)
-REM thi Inno ky luon trinh cai + trinh go (unins000.exe). Chua dat thi tao ban chua ky.
-REM
-REM SKY_SIGN_EXTERNAL=1: ky bang dich vu ngoai (SignPath, xem .github\workflows\release.yml). Lan chay dau
-REM Inno xuat trinh go ra dist\uninstaller\*.e32 roi DUNG (ma loi khac 0); ky file do, chep de len, chay lai
-REM thi moi ra trinh cai. File .e32 cung la chuong trinh tam ma Setup chay luc cai nen bat buoc phai ky.
 REM ===========================================================================
 cd /d "%~dp0"
 
@@ -44,29 +37,7 @@ if "%APPVER%"=="" (
 REM Trang chinh sach quyen rieng tu trong trinh cai: PRIVACY.md -> dist\privacy-vi.rtf, privacy-en.rtf
 "%PY%" build_privacy_rtf.py || goto :fail
 
-if "%SKY_SIGN_EXTERNAL%"=="1" (
-  if not exist "..\dist\uninstaller" mkdir "..\dist\uninstaller"
-  %ISCC% /DMyAppVersion=%APPVER% /DExternalSigning SkyAutoPlayer.iss || goto :fail
-  goto :done
-)
-
-set SIGN=0
-if defined SKY_SIGN_THUMBPRINT set SIGN=1
-if defined SKY_SIGN_PFX set SIGN=1
-if defined SKY_SIGN_ARGS set SIGN=1
-
-if "%SIGN%"=="1" (
-  echo Ky so trinh cai dat bang installer\sign_files.ps1 ...
-  %ISCC% /DMyAppVersion=%APPVER% /DSignToolName=sky "/Ssky=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $q%~dp0sign_files.ps1$q -File $f" SkyAutoPlayer.iss || goto :fail
-) else (
-  if "%SKY_SIGN_REQUIRED%"=="1" (
-    echo SKY_SIGN_REQUIRED=1 nhung chua cau hinh chung chi ky so - xem installer\sign_files.ps1
-    exit /b 1
-  )
-  echo [canh bao] Chua cau hinh chung chi ky so - trinh cai dat se KHONG duoc ky.
-  %ISCC% /DMyAppVersion=%APPVER% SkyAutoPlayer.iss || goto :fail
-)
-:done
+%ISCC% /DMyAppVersion=%APPVER% SkyAutoPlayer.iss || goto :fail
 echo.
 echo Xong! Trinh cai dat %APPVER%: dist\SkyAutoPlayer-Setup.exe
 exit /b 0

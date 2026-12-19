@@ -1,25 +1,10 @@
 name: Build Windows release
 
-# Bản phát hành được build và ký ở đây, từ đúng mã nguồn của repo (xem CODE_SIGNING_POLICY.md).
+# Bản phát hành được build ở đây, từ đúng mã nguồn của repo.
 # Chỉ chạy tay: Actions → Build Windows release → Run workflow. Kết quả là artifact «SkyAutoPlayer»; chủ dự án tải
 # về, kiểm tra rồi tự đăng lên Releases — workflow không tự phát hành.
-#
-# signing = none            : build thử, file không ký.
-# signing = test-signing    : ký bằng chứng chỉ thử của SignPath (Windows không tin), để kiểm tra quy trình.
-# signing = release-signing : ký thật. Mỗi lần chạy có 2 yêu cầu ký, người duyệt phải bấm Approve cả 2 trên SignPath.
-#
-# Cần cấu hình trong Settings → Secrets and variables → Actions khi dùng SignPath:
-#   secret   SIGNPATH_API_TOKEN
-#   variable SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG
-# Cấu hình file cần ký: .signpath/artifact-configurations/*.xml (slug «app» và «installer»).
 on:
   workflow_dispatch:
-    inputs:
-      signing:
-        description: "Ký số (SignPath signing policy)"
-        type: choice
-        options: [none, test-signing, release-signing]
-        default: none
 
 permissions:
   contents: read
@@ -31,21 +16,7 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      SIGNING: ${{ inputs.signing }}
-      SKY_SIGN_EXTERNAL: ${{ inputs.signing != 'none' && '1' || '' }}
     steps:
-      - name: Check SignPath settings
-        if: inputs.signing != 'none'
-        env:
-          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-        run: |
-          if (-not $env:TOKEN -or -not $env:ORG -or -not $env:PROJECT) {
-            throw "Thieu SIGNPATH_API_TOKEN / SIGNPATH_ORGANIZATION_ID / SIGNPATH_PROJECT_SLUG - xem dau file release.yml."
-          }
-
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -60,101 +31,15 @@ jobs:
         run: .\build.bat
 
       - name: Check build contents
-        id: app
         run: |
           if (Test-Path dist/SkyAutoPlayer/assets/sounds) { throw "Ban build kem assets/sounds (khong phai ma nguon mo)." }
-          $info = (Get-Item dist/SkyAutoPlayer/SkyAutoPlayer.exe).VersionInfo
-          "version=$($info.ProductVersion.Trim())" >> $env:GITHUB_OUTPUT
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
-      # Lần biên dịch đầu Inno chỉ xuất trình gỡ (.e32) để ký rồi dừng với mã lỗi — đúng như mong đợi
-      - name: Collect files to sign
-        if: inputs.signing != 'none'
-        run: |
-          cmd /c .\installer\build_installer.bat
-          $e32 = @(Get-ChildItem dist/uninstaller -Filter *.e32)
-          if ($e32.Count -ne 1) { throw "Can dung 1 file .e32 trong dist/uninstaller, dang co $($e32.Count)." }
-          New-Item -ItemType Directory dist/unsigned | Out-Null
-          Copy-Item dist/SkyAutoPlayer/SkyAutoPlayer.exe dist/unsigned/
-          Copy-Item $e32[0].FullName dist/unsigned/uninstaller.exe
-          exit 0
-
-      - name: Upload unsigned app
-        if: inputs.signing != 'none'
-        id: unsigned-app
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-app
-          path: dist/unsigned
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Sign app
-        if: inputs.signing != 'none'
-        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ inputs.signing }}
-          artifact-configuration-slug: app
-          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
-          parameters: |
-            version: "${{ steps.app.outputs.version }}"
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 7200
-          output-artifact-directory: dist/signed-app
-
-      - name: Put signed app back
-        if: inputs.signing != 'none'
-        run: |
-          Copy-Item dist/signed-app/SkyAutoPlayer.exe dist/SkyAutoPlayer/SkyAutoPlayer.exe -Force
-          $e32 = Get-ChildItem dist/uninstaller -Filter *.e32
-          Copy-Item dist/signed-app/uninstaller.exe $e32.FullName -Force
-
       - name: Build installer
         shell: cmd
         run: .\installer\build_installer.bat
-
-      - name: Upload unsigned installer
-        if: inputs.signing != 'none'
-        id: unsigned-installer
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-installer
-          path: dist/SkyAutoPlayer-Setup.exe
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Sign installer
-        if: inputs.signing != 'none'
-        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ inputs.signing }}
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
-          parameters: |
-            version: "${{ steps.app.outputs.version }}"
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 7200
-          output-artifact-directory: dist/signed-installer
-
-      # Ký thật: chữ ký phải hợp lệ. Ký thử: chứng chỉ không được Windows tin nên chỉ cần có chữ ký.
-      - name: Verify signatures
-        if: inputs.signing != 'none'
-        run: |
-          Copy-Item dist/signed-installer/SkyAutoPlayer-Setup.exe dist/SkyAutoPlayer-Setup.exe -Force
-          foreach ($f in "dist/SkyAutoPlayer/SkyAutoPlayer.exe", "dist/signed-app/uninstaller.exe", "dist/SkyAutoPlayer-Setup.exe") {
-            $s = Get-AuthenticodeSignature $f
-            Write-Host "$f : $($s.Status) - $($s.SignerCertificate.Subject)"
-            if (-not $s.SignerCertificate -or $s.Status -in "NotSigned", "HashMismatch") { throw "$f chua duoc ky dung." }
-            if ($env:SIGNING -eq "release-signing" -and $s.Status -ne "Valid") { throw "$f : chu ky khong hop le ($($s.Status))." }
-          }
 
       - name: Package
         run: |
