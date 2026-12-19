@@ -66,8 +66,18 @@ SignedUninstallerDir=..\dist\uninstaller
 #endif
 
 [Languages]
-Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "vi"; MessagesFile: "Vietnamese.isl"
+; InfoBeforeFile: trang chính sách quyền riêng tư trước khi cài (SignPath Foundation yêu cầu), build_privacy_rtf.py
+; tạo từ PRIVACY.md. Tự cập nhật chạy /SILENT nên không hiện.
+Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "..\dist\privacy-en.rtf"
+Name: "vi"; MessagesFile: "Vietnamese.isl"; InfoBeforeFile: "..\dist\privacy-vi.rtf"
+
+[Messages]
+en.WizardInfoBefore=Privacy Policy
+en.InfoBeforeLabel=Please read what data Sky Auto Player sends to its server, and when.
+en.InfoBeforeClickLabel=Click Next to continue. You can read this again in the app: Account page, Privacy Policy.
+vi.WizardInfoBefore=Chính sách quyền riêng tư
+vi.InfoBeforeLabel=Vui lòng đọc app gửi dữ liệu gì lên máy chủ và khi nào.
+vi.InfoBeforeClickLabel=Bấm Tiếp theo để tiếp tục. Có thể xem lại trong app: trang Tài khoản, Chính sách quyền riêng tư.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

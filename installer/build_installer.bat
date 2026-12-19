@@ -41,6 +41,9 @@ if "%APPVER%"=="" (
   exit /b 1
 )
 
+REM Trang chinh sach quyen rieng tu trong trinh cai: PRIVACY.md -> dist\privacy-vi.rtf, privacy-en.rtf
+"%PY%" build_privacy_rtf.py || goto :fail
+
 if "%SKY_SIGN_EXTERNAL%"=="1" (
   if not exist "..\dist\uninstaller" mkdir "..\dist\uninstaller"
   %ISCC% /DMyAppVersion=%APPVER% /DExternalSigning SkyAutoPlayer.iss || goto :fail

@@ -77,6 +77,25 @@ class PrivacyPolicyTest(unittest.TestCase):
         build = (ROOT / "build.bat").read_text(encoding="utf-8")
         self.assertIn("--include-data-files=PRIVACY.md=PRIVACY.md", build)
 
+    def test_installer_shows_policy(self):
+        """Trình cài hiện đúng bản theo ngôn ngữ; RTF đủ chữ như PRIVACY.md."""
+        sys.path.insert(0, str(ROOT / "installer"))
+        import build_privacy_rtf as rtf
+        iss = (ROOT / "installer" / "SkyAutoPlayer.iss").read_text(encoding="utf-8")
+        self.assertIn("build_privacy_rtf.py", (ROOT / "installer" / "build_installer.bat").read_text(encoding="utf-8"))
+        for lang in ("vi", "en"):
+            self.assertRegex(iss, rf'Name: "{lang}";.*InfoBeforeFile: "\.\.\\dist\\privacy-{lang}\.rtf"')
+            text = rtf.to_rtf(RAW, lang)
+            self.assertTrue(text.isascii())
+            self.assertEqual(text.count("{"), text.count("}"))
+            plain = re.sub(r"\\u(-?\d+)\?", lambda m: chr(int(m[1]) % 65536), text)
+            plain = " ".join(re.sub(r"\\[a-z]+-?\d* ?|[{}]", "", plain).replace("\\\\", "\\").split())
+            policy = privacy_dialog.load_policy(lang).replace("• ", "")
+            for line in policy.splitlines()[1:]:    # dòng đầu là tên ngôn ngữ
+                self.assertTrue(" ".join(line.split()) in plain, f"{lang}: thiếu «{line}»")
+        with self.assertRaises(ValueError):
+            rtf.to_rtf("không có dấu LANG", "vi")
+
 
 if __name__ == "__main__":
     unittest.main()

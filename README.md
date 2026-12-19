@@ -170,7 +170,7 @@ Bản cài đặt trên [Releases](https://github.com/Sownpka/Sky_tool/releases)
 ### Code signing policy / Chính sách ký số
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-— áp dụng khi dự án được chấp nhận; các bản tới 1.0.23 chưa ký số. Vai trò, file được ký và quyền riêng tư:
+— áp dụng khi dự án được chấp nhận; các bản tới 1.0.24 chưa ký số. Vai trò, file được ký và quyền riêng tư:
 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
@@ -247,7 +247,7 @@ Command-line usage and troubleshooting are the same as the Vietnamese section ab
 ### Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-— in effect once the project is accepted; releases up to 1.0.23 are not signed. Team roles, what is signed and privacy:
+— in effect once the project is accepted; releases up to 1.0.24 are not signed. Team roles, what is signed and privacy:
 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
@@ -260,9 +260,9 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
   Automation tools may not be permitted by the game's terms of service. Use responsibly and at your own risk.
 - Repo **không kèm sheet bài hát nào**. Hãy chỉ convert/chia sẻ những bản nhạc bạn có quyền sử dụng.
   This repo ships **no song sheets**. Only convert and share music you have the right to use.
-- **Quyền riêng tư**: app chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản và khi kiểm tra cập nhật — xem
+- **Quyền riêng tư**: app gửi dữ liệu gì lên máy chủ và khi nào (tài khoản, cộng đồng, ảnh bìa theo tên bài, cập nhật…) — xem
   [PRIVACY.md](PRIVACY.md) (cũng mở được trong app: trang Tài khoản → *Chính sách quyền riêng tư*).
-  **Privacy**: the app only sends data to its server when you use an account and when checking for updates — see
+  **Privacy**: what the app sends to its server and when (account, community, cover art by song title, updates…) — see
   [PRIVACY.md](PRIVACY.md) (also in the app: Account page → *Privacy policy*).
 
 ## License

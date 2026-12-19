@@ -261,6 +261,8 @@ installer/          → trình cài đặt Inno Setup (build_installer.bat → I
                        không còn nút đổi ngôn ngữ trong GUI. Vietnamese.isl = gói ngôn ngữ tiếng Việt cho Inno Setup 6.5+
                        (đã chạy với Inno Setup 7). /UPDATE=1: chờ app thoát (WMI theo tên tiến trình) rồi mở lại app.
                        Phiên bản = APP_VERSION (build.bat / build_installer.bat đọc từ app_config).
+                       build_privacy_rtf.py = PRIVACY.md → dist/privacy-vi.rtf, privacy-en.rtf (build_installer.bat tự chạy), trang
+                       chính sách quyền riêng tư hiện trước khi cài (InfoBeforeFile; /SILENT không hiện).
                        build_intro.py = dựng assets/intro.webp (cần numpy, ~4 phút) — chạy lại khi đổi logo.
                        publish_update.ps1 = ký bản tin (sign_update.py) + đẩy lên home server (scp + admin.sh release).
                        Khoá cập nhật: %APPDATA%/SkyAutoPlayer-release/update_signing_key.pem (SKY_UPDATE_KEY) — chủ app
@@ -359,3 +361,4 @@ yêu cầu — giữ nguyên convention này khi thêm code mới.
 | 2026-12-15 | Sửa app mở lên không thấy cửa sổ khi không phát intro (Windows tắt hiệu ứng hoạt hình / tắt công tắc intro): luôn gọi _prepare_first_show trước deiconify đầu tiên | gui/tests test_intro | Người dùng Windows 10 mở app không lên, cài lại vẫn vậy (bản 1.0.19–1.0.21) |
 | 2026-12-18 | Chuẩn bị nộp đơn SignPath Foundation: bản cài chỉ còn tiếng tổng hợp, tiếng khác cài bằng gói .zip (sound_pack), workflow build + ký, chính sách ký số | build.bat/installer/release.yml/.signpath/instrument/gui/README/CODE_SIGNING_POLICY | Smart App Control chặn file cài chưa ký số |
 | 2026-12-18 | Gói tiếng nhạc cụ để trên máy chủ, nút «Tải thêm nhạc cụ» ngay dưới ô nhạc cụ nghe thử | sound_pack/omr_pack/gui/i18n/server releases+license_server+admin/sign_update/publish_sound_pack/PRIVACY | Bản cài chỉ còn tiếng tổng hợp; người dùng cần lấy tiếng game dễ dàng |
+| 2026-12-19 | Trình cài đặt hiện chính sách quyền riêng tư theo ngôn ngữ đã chọn; sửa phần tóm tắt chính sách cho khớp app hiện tại | installer build_privacy_rtf+iss+build_installer.bat/PRIVACY/README/CODE_SIGNING_POLICY/test_privacy | SignPath Foundation yêu cầu hiện chính sách khi cài |

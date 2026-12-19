@@ -6,12 +6,13 @@
 <!-- LANG:vi -->
 ## Tiếng Việt
 
-Cập nhật lần cuối: 15/12/2026
+Cập nhật lần cuối: 19/12/2026
 
 **Tóm tắt:** Sky Auto Player chạy trên máy của bạn. Bài nhạc, sheet và phím bạn gõ không bị gửi đi đâu.
-App chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản (để mở khoá Convert / Sửa nốt), khi dùng Thư viện
-cộng đồng (xem, tải, thích, chấm điểm, bình luận, đăng sheet), khi bạn gửi báo lỗi và khi kiểm tra bản cập nhật. Không quảng cáo, không theo dõi hành
-vi, không bán dữ liệu.
+App chỉ gửi dữ liệu lên máy chủ khi bạn dùng tài khoản (cần đăng nhập để dùng app), khi dùng Thư viện
+cộng đồng (xem, tải, thích, chấm điểm, bình luận, đăng sheet), khi tìm ảnh bìa theo tên bài trong Thư viện,
+khi tải thêm gói (đọc PDF, tiếng nhạc cụ), khi bạn gửi báo lỗi và khi kiểm tra bản cập nhật.
+Không quảng cáo, không theo dõi hành vi, không bán dữ liệu.
 
 ### 1. Ai chịu trách nhiệm
 
@@ -204,12 +205,13 @@ cập nhật app.
 <!-- LANG:en -->
 ## English
 
-Last updated: 15 December 2026
+Last updated: 19 December 2026
 
 **In short:** Sky Auto Player runs on your computer. Your music, sheets and keystrokes are not sent
-anywhere. The app only sends data to its server when you use an account (to unlock Convert / Edit notes),
-when you use the community library (browse, download, like, rate, comment, upload sheets), when you send a bug
-report and when it checks for updates.
+anywhere. The app only sends data to its server when you use an account (signing in is required to use the app),
+when you use the community library (browse, download, like, rate, comment, upload sheets), when it looks up cover
+art by the titles of songs in your Library, when you download extra packs (PDF reader, instrument sounds), when you
+send a bug report and when it checks for updates.
 No ads, no tracking, no selling data.
 
 ### 1. Who is responsible

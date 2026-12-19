@@ -1,7 +1,7 @@
 # Code signing policy / Chính sách ký số
 
-> **Status / Trạng thái:** releases up to 1.0.23 are **not signed**. This policy takes effect once the project is accepted
-> by SignPath Foundation. / Các bản tới 1.0.23 **chưa ký số**. Chính sách này có hiệu lực khi dự án được SignPath
+> **Status / Trạng thái:** releases up to 1.0.24 are **not signed**. This policy takes effect once the project is accepted
+> by SignPath Foundation. / Các bản tới 1.0.24 **chưa ký số**. Chính sách này có hiệu lực khi dự án được SignPath
 > Foundation chấp nhận.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
@@ -35,6 +35,7 @@ source, are not signed and are not covered by this policy.
 ### Privacy
 
 See the [privacy policy](PRIVACY.md). It lists all data the app sends to its server and when.
+The installer shows it before installing.
 
 ### What the installer changes
 
@@ -57,7 +58,7 @@ If you find a signed file that misbehaves or does not match this repository, wri
 - **Tiếng nhạc cụ:** bản cài không kèm tiếng thu từ game; nghe thử dùng tiếng tổng hợp có trong
   mã nguồn. Tiếng nhạc cụ thu sẵn là gói tải riêng: app chỉ tải từ máy chủ của dự án khi người dùng yêu cầu, hoặc người dùng
   tự mở file `.zip`. Gói chỉ gồm mp3, không thuộc bản cài, không phải mã nguồn mở, không được ký và không nằm trong chính sách này.
-- **Quyền riêng tư:** xem [PRIVACY.md](PRIVACY.md).
+- **Quyền riêng tư:** xem [PRIVACY.md](PRIVACY.md); trình cài đặt cũng hiện chính sách này trước khi cài.
 - **Trình cài** chỉ cài cho người dùng hiện tại, không cần quyền admin, thêm mục ở Start menu (và biểu tượng ngoài màn hình
   nếu bạn chọn). Gỡ ở Cài đặt Windows → Ứng dụng; bài hát và cài đặt còn lại trong thư mục cài, xoá thư mục là hết.
 - **Báo sự cố:** hxnos.dev@gmail.com hoặc [Issues](https://github.com/Sownpka/Sky_tool/issues).
