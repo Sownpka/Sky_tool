@@ -22,6 +22,7 @@ Gọi trong luồng phụ (mỗi hàm chặn tới khi máy chủ trả lời, t
 """
 
 import json
+import math
 import os
 import re
 import urllib.error
@@ -232,21 +233,14 @@ class CommunityClient:
         return self._market("sheet", id=int(sheet_id))
 
     def orders(self) -> list[dict]:
-        """Đơn của tài khoản (mua sheet, thưởng xin sheet, gói), mới nhất trước, trừ đơn đã huỷ."""
-        return self._market("orders").get("items", [])
+        """Đơn của tài khoản (mua sheet, thưởng xin sheet, gói), mới nhất trước. Đơn đã huỷ chỉ có khi bị từ chối lời báo chuyển khoản
+        hoặc web còn giữ một phần tiền (máy chủ cũ: không có)."""
+        items = self._market("orders").get("items", [])
+        return [o for o in items if isinstance(o, dict)] if isinstance(items, list) else []
 
     def sheet_orders(self) -> dict[int, dict]:
-        """Đơn mua sheet mới nhất theo số bài: {sheet_id: order}. Chưa đăng nhập → rỗng."""
-        if not self.license.token:
-            return {}
-        out: dict[int, dict] = {}
-        for order in self.orders():  # mới nhất trước → giữ đơn đầu tiên gặp, trừ khi đơn sau còn hiệu lực
-            sid = order.get("sheet_id")
-            if order.get("kind") not in ("sheet", "bounty") or sid is None:
-                continue
-            if sid not in out or (out[sid].get("status") not in OWNED and order.get("status") in OWNED):
-                out[sid] = order
-        return out
+        """Đơn đáng kể nhất theo số bài (orders_by_sheet). Chưa đăng nhập → rỗng."""
+        return orders_by_sheet(self.orders()) if self.license.token else {}
 
     def buy(self, sheet_id: int) -> dict:
         """Tạo (hoặc dùng lại) đơn mua sheet → order, kèm order["payment"] = thông tin chuyển khoản."""
@@ -265,6 +259,29 @@ class CommunityClient:
     def confirm(self, order_id: int) -> dict:
         """Người mua xác nhận sheet ổn → tiền chuyển cho creator (không khiếu nại được nữa)."""
         return self._market("confirm", id=int(order_id))["order"]
+
+
+def holds_money(order: dict) -> bool:
+    """Đơn đã huỷ mà web còn giữ một phần tiền của người mua (máy chủ cũ không gửi amount_received → False)."""
+    got = order.get("amount_received")
+    return (order.get("status") == "cancelled" and isinstance(got, (int, float)) and not isinstance(got, bool)
+            and math.isfinite(got) and got >= 1)
+
+
+def orders_by_sheet(orders: list[dict]) -> dict[int, dict]:
+    """{sheet_id: đơn} từ danh sách mới nhất trước: giữ đơn mới nhất, trừ khi đơn cũ hơn còn hiệu lực (OWNED);
+    đơn huỷ không giữ tiền cũng nhường chỗ cho đơn cũ hơn đang chờ / còn giữ tiền."""
+    out: dict[int, dict] = {}
+    for order in orders:
+        sid = order.get("sheet_id")
+        if order.get("kind") not in ("sheet", "bounty") or not isinstance(sid, int):
+            continue
+        best = out.get(sid)
+        if (best is None or (best.get("status") not in OWNED and order.get("status") in OWNED)
+                or (best.get("status") == "cancelled" and not holds_money(best)
+                    and (order.get("status") == "pending" or holds_money(order)))):
+            out[sid] = order
+    return out
 
 
 def read_sheet_text(raw: bytes) -> str:

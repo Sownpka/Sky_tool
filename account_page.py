@@ -31,7 +31,7 @@ def fmt_vnd(amount) -> str:
     """50000 → '50.000 đ'."""
     try:
         return f"{int(amount):,}".replace(",", ".") + " đ"
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return str(amount)
 
 

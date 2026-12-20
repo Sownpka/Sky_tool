@@ -591,8 +591,10 @@ def cmd_community_reports(args):
 
 def _community_status(status: str, done: str):
     def run(args):
-        _store().admin_set_status(args.id, status)
-        print(done.format(id=args.id))
+        if _store().admin_set_status(args.id, status) == status:
+            print(done.format(id=args.id))
+        else:
+            print(f"Sheet #{args.id}: người đăng đã xoá tài khoản nên chỉ mở lại cho người đã mua, không hiện công khai.")
     return run
 
 

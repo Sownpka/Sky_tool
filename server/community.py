@@ -895,14 +895,18 @@ class CommunityStore:
         return self._request(self._get_request(row["id"]))
 
     def delete_request(self, user_id: int, request_id) -> None:
-        row = self._get_request(request_id)
-        if row["user_id"] != user_id:
-            raise LicenseError("not_found", 404)
+        import market
+        now = int(time.time())
         with self.db._tx() as c:
+            row = self._get_request(request_id)
+            if row["user_id"] != user_id:
+                raise LicenseError("not_found", 404)
+            if market.request_awaits_payment(c, row["id"], now):
+                raise LicenseError("bounty_active", 409)  # đã báo chuyển khoản / trả một phần: tiền đang trên đường về
             if c.execute(f"SELECT {_BOUNTY_LOCK} FROM sheet_requests q WHERE q.id = ?", (row["id"],)).fetchone()[0]:
                 raise LicenseError("bounty_active", 409)  # web đang giữ tiền thưởng → rút thưởng trước
             c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE request_id = ? "
-                      "AND status = 'pending'", (int(time.time()), row["id"]))
+                      "AND status = 'pending'", (now, row["id"]))
             c.execute("DELETE FROM sheet_requests WHERE id = ?", (row["id"],))
 
     def admin_requests(self, limit: int = 50) -> list:
@@ -934,14 +938,19 @@ class CommunityStore:
         return self._c.execute("SELECT voter, reason, note, created_at FROM sheet_reports WHERE sheet_id = ? "
                                "ORDER BY id", (sheet_id,)).fetchall()
 
-    def admin_set_status(self, sheet_id: int, status: str) -> None:
+    def admin_set_status(self, sheet_id: int, status: str) -> str:
         """public (hiện lại — xoá hết báo cáo để không tự ẩn lại ngay) / hidden (ẩn tay: người đã mua
-        cũng không tải được) / removed."""
-        row = self.get(sheet_id, include_hidden=True)
+        cũng không tải được) / removed. Creator đã xoá tài khoản: hiện lại = chỉ mở cho người đã mua (hidden, không bán),
+        đang mở sẵn → owner_deleted. Trả trạng thái thật sau khi đổi."""
         with self.db._tx() as c:
+            row = self.get(sheet_id, include_hidden=True)
             if status == "public" and c.execute("SELECT 1 FROM users WHERE id = ? AND pw_hash = ?",
                                                 (row["user_id"], DELETED_PW)).fetchone():
-                raise LicenseError("owner_deleted", 409)  # creator đã xoá tài khoản: chỉ còn cho người đã mua
+                if self.open_to_buyers(row):
+                    raise LicenseError("owner_deleted", 409)
+                c.execute("UPDATE sheets SET status = 'hidden', reviewed = ?, updated_at = ? WHERE id = ?",
+                          (AUTO_HIDDEN, int(time.time()), row["id"]))
+                return "hidden"
             c.execute("UPDATE sheets SET status = ?, updated_at = ? WHERE id = ?", (status, int(time.time()),
                                                                                  int(sheet_id)))
             if status == "hidden":
@@ -949,6 +958,7 @@ class CommunityStore:
             if status == "public":  # đã duyệt: báo cáo sau này vẫn ghi (admin xem được) nhưng không tự ẩn nữa
                 c.execute("UPDATE sheets SET reviewed = 1 WHERE id = ?", (int(sheet_id),))
                 c.execute("DELETE FROM sheet_reports WHERE sheet_id = ?", (int(sheet_id),))
+        return status
 
     def admin_delete(self, sheet_id: int) -> None:
         self.get(sheet_id, include_hidden=True)

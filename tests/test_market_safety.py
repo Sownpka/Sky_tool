@@ -442,5 +442,248 @@ class SafetyTest(unittest.TestCase):
         self.assertEqual(self.private(order), ("", "", None))
 
 
+    # ---------------------------------------------------------------- chuyển nhiều lần
+
+    def hook(self, order, tx, amount):
+        """Webhook SePay với mã giao dịch tự chọn (gửi lại / gửi cùng lúc)."""
+        body = {"id": tx, "transferType": "in", "transferAmount": amount, "accountNumber": "0123456789",
+                "content": "CT " + order["payment"]["content"]}
+        return self.app.handle("/api/pay/sepay", body, base.IP, {"Authorization": "Apikey " + base.SEPAY_KEY})["result"]
+
+    def open_money(self):
+        return sorted((p["result"], p["amount"]) for p in self.store.admin_payments())
+
+    def attention(self):
+        return {o["id"]: o for o in self.store.admin_orders("attention")}
+
+    def test_partial_payments_add_up_and_repeat_counts_once(self):
+        order = self.buy(self.paid_sheet(20000))
+        self.assertEqual([self.hook(order, 1, 8000), self.hook(order, 1, 8000), self.hook(order, 2, 7000)],
+                         ["underpaid", "duplicate", "underpaid"])
+        got = self.order(order)
+        self.assertEqual((got["amount_received"], got["amount_missing"]), (15000, 5000))
+        self.assertEqual(self.attention()[order["id"]]["unresolved_amount"], 15000)
+        self.assertEqual(self.hook(order, 3, 5000), "paid")
+        self.assertEqual(self.order(order)["status"], "held")
+        self.assertEqual((self.open_money(), self.attention()), ([], {}))   # không còn gì phải hoàn
+
+    def test_excess_is_flagged_for_refund(self):
+        order = self.buy(self.paid_sheet(20000))
+        self.hook(order, 1, 15000)
+        self.assertEqual(self.hook(order, 2, 9000), "paid")
+        self.assertEqual(self.open_money(), [("overpaid", 4000)])
+        self.assertEqual(self.attention()[order["id"]]["unresolved_amount"], 4000)
+        self.assertEqual(self.hook(order, 2, 9000), "duplicate")
+        self.store.admin_payment_resolve(self.store.admin_payments()[0]["id"], "đã hoàn")
+        self.assertEqual(self.attention(), {})
+
+    def test_same_and_different_transfers_at_the_same_moment(self):
+        order = self.buy(self.paid_sheet(20000))
+        out = self.together(*[lambda tx=tx: self.hook(order, tx, 5000) for tx in (1, 1, 1, 2, 2, 3, 4)])
+        self.assertEqual(sorted(out), ["duplicate"] * 3 + ["paid"] + ["underpaid"] * 3)
+        self.assertEqual(self.order(order)["status"], "held")
+        self.assertEqual(self.open_money(), [])
+
+    def test_part_payment_on_order_that_ends_unpaid_stays_visible(self):
+        order = self.buy(self.paid_sheet(20000))
+        self.hook(order, 1, 8000)
+        self.m("cancel", "buyer", id=order["id"])
+        self.assertEqual(self.attention()[order["id"]]["unresolved_amount"], 8000)
+        mine = self.m("orders", "buyer")["items"][0]
+        self.assertEqual((mine["status"], mine["amount_received"], mine["amount_missing"]), ("cancelled", 8000, None))
+        self.assertEqual(self.hook(order, 2, 12000), "paid")   # phần còn lại về muộn vẫn vào đơn
+
+    def test_part_paid_sheet_order_keeps_price_and_blocks_delete(self):
+        s = self.paid_sheet(20000)
+        order = self.buy(s)
+        self.hook(order, 1, 8000)
+        self.age(order, 4)
+        self.set_price(s, 50000)
+        self.assertEqual(self.buy(s)["id"], order["id"])
+        self.assertCode("has_orders", self.delete, s)
+        self.sql("UPDATE market_payments SET received_at = received_at - ?", 31 * DAY)
+        self.delete(s)
+        self.assertEqual(self.hook(order, 2, 12000), "sheet_gone")
+        late = self.order(order)
+        self.assertEqual(late["status"], "refund")
+        self.assertIn("20000đ", late["note"])
+        self.assertEqual(self.open_money(), [("sheet_gone", 8000), ("sheet_gone", 12000)])
+        self.store.admin_resolve(order["id"], "refunded")
+        self.assertEqual((self.open_money(), self.attention()), ([], {}))
+
+    # ---------------------------------------------------------------- thưởng
+
+    def new_bounty(self, amount=30000):
+        req = self.call("/api/community/request-new", "buyer", title="Bài khó", artist="", note="")["request"]
+        return req, self.bounty(req, amount)
+
+    def bounty(self, req, amount):
+        return self.m("bounty", "buyer", request_id=req["id"], amount=amount)["order"]
+
+    def drop(self, req):
+        return self.call("/api/community/request-delete", "buyer", id=req["id"])
+
+    def test_claimed_or_part_paid_bounty_is_kept(self):
+        for part in (False, True):
+            with self.subTest(part=part):
+                req, order = self.new_bounty()
+                if part:
+                    self.hook(order, 11, 10000)
+                else:
+                    self.m("claim", "buyer", id=order["id"])
+                again = self.bounty(req, 50000)
+                self.assertEqual((again["id"], again["amount"], again["status"]), (order["id"], 30000, "pending"))
+                self.assertCode("bounty_active", self.drop, req)
+                self.assertEqual(self.hook(order, 12 + part, 20000 if part else 30000), "paid")
+                self.assertEqual(self.order(order)["status"], "held")
+                self.m("cancel", "buyer", id=order["id"], refund_info="MB 0999888 A")
+                self.store.admin_resolve(order["id"], "refunded")
+                self.drop(req)
+
+    def test_unpaid_bounty_as_before_and_late_money_goes_to_refund(self):
+        req, order = self.new_bounty()
+        new = self.bounty(req, 50000)
+        self.assertNotEqual(new["id"], order["id"])
+        self.drop(req)
+        self.assertEqual(self.order(new)["status"], "cancelled")
+        self.assertEqual(self.hook(new, 1, 50000), "request_gone")
+        self.assertEqual(self.order(new)["status"], "refund")
+        self.assertIn(new["id"], self.attention())
+
+    def test_second_bounty_payment_goes_to_refund(self):
+        req, order = self.new_bounty()
+        new = self.bounty(req, 50000)
+        self.assertEqual((self.hook(new, 1, 50000), self.hook(order, 2, 30000)), ("paid", "duplicate_order"))
+        self.assertEqual(self.order(order)["status"], "refund")
+
+    def test_bounty_claim_and_request_delete_at_the_same_moment(self):
+        for i in range(5):
+            req, order = self.new_bounty()
+            claim, drop = self.together(lambda: self.m("claim", "buyer", id=order["id"]), lambda: self.drop(req))
+            if drop == "bounty_active":
+                self.assertEqual(self.order(order)["status"], "pending")
+                self.store.admin_resolve(order["id"], "reject_claim")
+                self.drop(req)
+            else:
+                self.assertEqual((claim, self.order(order)["status"]), ("order_changed", "cancelled"))
+
+    # ---------------------------------------------------------------- chủ app từ chối lời báo chuyển khoản
+
+    def test_admin_rejects_false_claim(self):
+        s = self.paid_sheet()
+        order = self.buy(s)
+        self.assertCode("order_changed", self.store.admin_resolve, order["id"], "reject_claim")   # chưa báo gì
+        self.m("claim", "buyer", id=order["id"])
+        self.store.admin_resolve(order["id"], "reject_claim", "không có giao dịch nào")
+        mine = self.m("orders", "buyer")["items"][0]           # trạng thái cũ + trường mới
+        self.assertEqual((mine["status"], mine["note"]), ("cancelled", "không có giao dịch nào"))
+        self.assertTrue(mine["claim_rejected_at"])
+        self.assertEqual(self.attention(), {})
+        self.assertNotEqual(self.buy(s)["id"], order["id"])    # mua lại được ngay
+        self.m("cancel", "buyer", id=self.m("orders", "buyer")["items"][0]["id"])
+        self.assertEqual(self.pay(order)["result"], "paid")    # tiền về muộn vẫn vào đơn
+        late = self.order(order)
+        self.assertEqual((late["status"], late["claim_rejected_at"], late["note"]), ("held", None, ""))
+
+    def test_rejected_claim_lets_creator_delete(self):
+        s = self.paid_sheet()
+        order = self.buy(s)
+        self.m("claim", "buyer", id=order["id"])
+        self.store.admin_resolve(order["id"], "reject_claim")
+        self.delete(s)
+        self.assertTrue(self.m("orders", "buyer")["items"][0]["note"])
+        self.assertEqual(self.pay(order)["result"], "sheet_gone")
+
+    def test_late_money_after_rebuying_is_refunded_not_paid_twice(self):
+        s = self.paid_sheet()
+        old = self.buy(s)
+        self.m("claim", "buyer", id=old["id"])
+        self.store.admin_resolve(old["id"], "reject_claim")
+        new = self.buy(s)
+        self.assertEqual((self.pay(new)["result"], self.pay(old)["result"]), ("paid", "duplicate_order"))
+        self.assertEqual(self.order(old)["status"], "refund")
+        self.assertEqual(self.m("sales", "creator")["totals"]["held"], 20000)
+
+    def test_reject_refused_when_money_arrived(self):
+        order = self.buy(self.paid_sheet())
+        self.m("claim", "buyer", id=order["id"])
+        self.hook(order, 1, 5000)
+        self.assertCode("order_part_paid", self.store.admin_resolve, order["id"], "reject_claim")
+        self.assertEqual(self.order(order)["status"], "pending")
+        self.store.admin_payment_resolve(self.store.admin_payments()[0]["id"], "đã hoàn")
+        self.store.admin_resolve(order["id"], "reject_claim")
+        self.assertEqual(self.order(order)["status"], "cancelled")
+
+    def test_reject_and_payment_at_the_same_moment(self):
+        s = self.paid_sheet()
+        for user in ("buyer", "other", "boss"):
+            order = self.buy(s, user)
+            self.m("claim", user, id=order["id"])
+            paid, _ = self.together(lambda: self.pay(order),
+                                    lambda: self.store.admin_resolve(order["id"], "reject_claim"))
+            self.assertEqual((paid["result"], self.order(order, user)["status"]), ("paid", "held"))
+
+    def test_reject_route_needs_admin_and_is_logged(self):
+        import web_admin
+        order = self.buy(self.paid_sheet())
+        self.m("claim", "buyer", id=order["id"])
+        body = {"id": order["id"], "action": "reject_claim", "note": "sai"}
+        key = web_admin.add_admin(self.admins, self.db, "boss")
+        with self.assertRaises(LicenseError):
+            self.app.handle("/api/admin/market-resolve", {"token": self.tok["boss"], **body}, base.IP)
+        self.assertEqual(self.order(order)["status"], "pending")
+        sess = self.app.handle("/api/admin/login", {"token": self.tok["boss"], "key": key}, base.IP)
+        self.app.handle("/api/admin/market-resolve",
+                        {"token": self.tok["boss"], "admin_token": sess["admin_token"], **body}, base.IP)
+        self.assertEqual(self.order(order)["status"], "cancelled")
+        self.assertIn("market_reject_claim", (Path(self.tmp.name) / "audit.log").read_text(encoding="utf-8"))
+
+    # ---------------------------------------------------------------- sheet của creator đã xoá, tín hiệu tải được
+
+    def test_undo_admin_hide_after_creator_deleted_and_can_download(self):
+        s = self.paid_sheet()
+        order = self.buy(s)
+        self.assertFalse(order["can_download"])
+        self.pay(order)
+        self.hide_by_reports(s)
+
+        def mine():
+            o = self.m("orders", "buyer")["items"][0]
+            self.assertEqual((o["sheet_id"], o["title"]), (s["id"], "Bài bán"))
+            return o["can_download"]
+        self.assertTrue(mine())                       # bị ẩn vì báo cáo: vẫn tải được
+        store = self.app.community.store
+        store.admin_set_status(s["id"], "hidden")
+        self.assertFalse(mine())
+        self.db.delete_user("creator")
+        self.assertFalse(mine())
+        self.assertEqual(store.admin_set_status(s["id"], "public"), "hidden")
+        self.assertTrue(mine())
+        self.assertTrue(self.m("file", "buyer", id=s["id"])["data"])
+        self.assertEqual(store.search()["total"], 0)
+        self.assertCode("not_found", self.m, "buy", "other", sheet_id=s["id"])
+        self.assertCode("owner_deleted", store.admin_set_status, s["id"], "public")   # không còn gì để mở lại
+
+    # ---------------------------------------------------------------- nâng cấp DB cũ
+
+    def test_old_database_gains_table_and_keeps_rows(self):
+        s = self.paid_sheet()
+        order = self.buy(s)
+        self.m("claim", "buyer", id=order["id"])
+        self.sql("DROP INDEX idx_mpay_order")
+        self.sql("DROP TABLE market_claim_rejections")
+        before = [tuple(r) for r in self.sql("SELECT * FROM market_orders")]
+        for _ in range(2):                            # mở lại nhiều lần vô hại
+            db = LicenseDB(self.db.path)
+            market.MarketStore(db, community.CommunityStore(db))
+            db.close()
+        self.assertEqual([tuple(r) for r in self.sql("SELECT * FROM market_orders")], before)
+        self.store.admin_resolve(order["id"], "reject_claim")
+        names = {r["name"] for r in self.sql("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        self.assertLessEqual({"idx_morders_buyer", "idx_morders_creator", "idx_morders_sheet", "idx_morders_request",
+                              "idx_morders_status", "idx_mpay_order"}, names)
+        self.assertEqual(self.pay(order)["result"], "paid")
+
+
 if __name__ == "__main__":
     unittest.main()

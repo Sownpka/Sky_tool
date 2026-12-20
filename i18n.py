@@ -808,7 +808,6 @@ STRINGS = {
     "mk_confirmed": ("Đã xác nhận — cảm ơn bạn ủng hộ creator!", "Confirmed — thanks for supporting the creator!"),
     "mk_dispute": ("Khiếu nại trên web", "Dispute on website"),
     "mk_buy_title": ("Mua sheet", "Buy sheet"),
-    "mk_buy_sheet": ("«{title}» của @{u} · {price}", "“{title}” by @{u} · {price}"),
     "mk_creating": ("Đang tạo đơn…", "Creating order…"),
     "mk_waiting_auto": ("Quét mã QR để chuyển khoản. Tiền về là tự tải sheet — giữ cửa sổ này mở (thường dưới 1 phút).",
                         "Scan the QR code to pay. The sheet downloads automatically once the money arrives — keep "
@@ -830,6 +829,65 @@ STRINGS = {
     "mk_close": ("Để sau", "Later"),
     "mk_order_cancelled": ("Đơn này đã huỷ.", "This order was cancelled."),
     "mk_order_status": ("Trạng thái đơn: {status}.", "Order status: {status}."),
+    "mk_unavailable": ("Sheet này hiện không tải được (đã bị gỡ hoặc ẩn). Đơn của bạn vẫn được giữ — xem Đơn đã mua trên web.",
+                       "This sheet can't be downloaded right now (removed or hidden). Your order is kept — see My "
+                       "orders on the website."),
+    "mk_part_paid": ("Web đã nhận {got}, còn thiếu {missing}. Chỉ chuyển nốt phần thiếu.",
+                     "The website received {got}; {missing} is still missing. Transfer only the missing part."),
+    "mk_part_claimed": ("Nếu bạn đã chuyển nốt phần còn lại thì đừng chuyển lần nữa.",
+                        "If you already sent the rest, do not pay again."),
+    "mk_part_qr": ("Mã QR chỉ xin đúng phần còn thiếu.", "The QR code asks for exactly the missing part."),
+    "mk_part_unclear": ("Web đã nhận {got} nhưng số còn thiếu chưa rõ — chưa chuyển thêm, hãy kiểm tra lại sau ít phút.",
+                        "The website received {got} but the missing amount is unclear — don't transfer more yet; "
+                        "check again in a few minutes."),
+    "mk_part_received": ("Đã nhận", "Received"),
+    "mk_part_missing": ("Còn thiếu", "Missing"),
+    "mk_cancel_after": ("Báo nhầm thì huỷ được sau {when}.",
+                        "If you reported by mistake, you can cancel after {when}."),
+    "mk_claim_rejected": ("Chủ app không thấy khoản chuyển khoản bạn báo (ngày {date}), đơn đã huỷ.",
+                          "The app owner could not find the transfer you reported (on {date}); the order was "
+                          "cancelled."),
+    "mk_claim_rejected_reason": ("Lý do: {note}", "Reason: {note}"),
+    "mk_can_rebuy": ("Bạn vẫn mua lại được.", "You can still buy it again."),
+    "mk_cancelled_held": ("Đơn đã huỷ nhưng web vẫn đang giữ {got} bạn đã chuyển — chủ app sẽ hoàn hoặc xử lý, "
+                          "xem Đơn đã mua trên web.",
+                          "The order was cancelled but the website still holds {got} you transferred — the app owner "
+                          "will refund or sort it out; see My orders on the website."),
+    "mk_continue_pay_plain": ("Thanh toán tiếp", "Continue payment"),
+    "mk_view_order": ("Xem đơn đang đối chiếu", "View the order being checked"),
+    "mk_claimed_no_pay": ("Bạn đã báo chuyển khoản với nội dung {content}. Đừng chuyển lần nữa.",
+                          "You already reported a transfer with the message {content}. Do not pay again."),
+    "mk_show_pay": ("Tôi chưa chuyển, xem lại thông tin chuyển khoản", "I haven't paid, show the payment details"),
+    "mk_order_sheet": ("«{title}» của @{u}", "“{title}” by @{u}"),
+    "mk_checking": ("Đang kiểm tra đơn của bạn…", "Checking your orders…"),
+    "mk_already_bought": ("Bạn đã mua sheet này bằng một đơn khác rồi — không cần trả thêm. Tải sheet ở «Đơn đã mua».",
+                          "You already bought this sheet with another order — nothing more to pay. Download it from "
+                          "“My orders”."),
+    "mk_order_gone": ("Đơn này không còn trên máy chủ — đừng chuyển khoản cho đơn này nữa.",
+                      "This order is no longer on the server — don't transfer money for it."),
+    "mk_rebuy_title": ("Web còn giữ tiền của bạn", "The website still holds your money"),
+    "mk_rebuy_held": ("Web vẫn đang giữ {got} của đơn đã huỷ cho sheet này. Số tiền đó không được trừ vào đơn mới — đơn "
+                      "mới phải trả đủ giá. Bạn vẫn muốn đặt đơn mới?",
+                      "The website still holds {got} from a cancelled order for this sheet. That money does not count "
+                      "toward a new order — a new order must be paid in full. Place a new order anyway?"),
+    "mk_orders_back": ("Quay lại", "Back"),
+    "mk_orders_web": ("Xem trên web", "Open on website"),
+    "mk_orders_login": ("Đăng nhập để xem các đơn đã mua của bạn.", "Sign in to see your orders."),
+    "mk_orders_login_btn": ("Đăng nhập", "Sign in"),
+    "mk_orders_empty": ("Bạn chưa có đơn nào.", "You have no orders yet."),
+    "mk_orders_retry": ("Thử lại", "Try again"),
+    "mk_order_untitled": ("Đơn #{id}", "Order #{id}"),
+    "mk_order_price": ("Giá: {price}", "Price: {price}"),
+    "mk_st_pending": ("Chờ chuyển khoản", "Waiting for transfer"),
+    "mk_st_claimed": ("Đã báo chuyển khoản, chờ đối chiếu", "Transfer reported, being checked"),
+    "mk_st_held": ("Đã mua, còn trong hạn khiếu nại", "Bought, still open to disputes"),
+    "mk_st_open": ("Đã trả thưởng, chờ creator nộp sheet", "Bounty paid, waiting for a creator's sheet"),
+    "mk_st_disputed": ("Đang khiếu nại", "In dispute"),
+    "mk_st_bought": ("Đã mua", "Bought"),
+    "mk_st_done": ("Hoàn tất", "Completed"),
+    "mk_st_refund": ("Đang chờ hoàn tiền cho bạn", "Waiting to be refunded to you"),
+    "mk_st_refunded": ("Đã hoàn tiền", "Refunded"),
+    "mk_st_cancelled": ("Đã huỷ", "Cancelled"),
 }
 
 _current = "vi"

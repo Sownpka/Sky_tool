@@ -24,6 +24,10 @@ Tiền đi qua tài khoản của web (data/payment.json — cùng tài khoản 
      xin sheet: mở lại cho creator khác nộp (held).
   5. Đơn đã bấm «Tôi đã chuyển khoản» (claimed): đổi giá không huỷ đơn (giữ số tiền cũ), người mua chỉ huỷ được sau
      CLAIM_WAIT_SECONDS. Tiền về cho sheet không còn giao được (đã xoá / gỡ, creator đã xoá tài khoản) → "refund".
+  6. Chuyển nhiều lần: các khoản của cùng 1 đơn cộng dồn (result "underpaid"), đủ giá thì đơn được trả. Phần dư ghi thành
+     1 dòng riêng (provider "excess", result "overpaid"). Mọi khoản result != "paid" chưa resolved = tiền chủ app còn
+     phải xử lý. Đơn đã có một phần tiền được giữ như đơn đã báo chuyển khoản.
+  7. Chủ app từ chối lời báo chuyển khoản (reject_claim): đơn → cancelled, ghi giờ ở market_claim_rejections; tiền về sau vẫn nhận.
   Mua gói: tiền về là mở khoá luôn ("done"), không giữ.
 
 Trạng thái đơn: pending (chờ CK) · held · disputed · released · paid_out · refund (chờ hoàn) · refunded ·
@@ -117,17 +121,22 @@ CREATE INDEX IF NOT EXISTS idx_morders_request ON market_orders(request_id);
 CREATE INDEX IF NOT EXISTS idx_morders_status ON market_orders(status, release_at);
 CREATE TABLE IF NOT EXISTS market_payments (
     id          INTEGER PRIMARY KEY,
-    provider    TEXT NOT NULL,                        -- sepay | admin
+    provider    TEXT NOT NULL,                        -- sepay | admin | excess (phần dư của 1 giao dịch)
     tx_id       TEXT NOT NULL,
     amount      INTEGER NOT NULL,
     content     TEXT NOT NULL DEFAULT '',
     reference   TEXT NOT NULL DEFAULT '',
     order_id    INTEGER REFERENCES market_orders(id) ON DELETE SET NULL,
-    result      TEXT NOT NULL,                        -- paid | underpaid | already | sheet_gone
+    result      TEXT NOT NULL,                        -- paid | underpaid | already | overpaid | GONE (bên dưới)
     received_at INTEGER NOT NULL,
     resolved_at INTEGER,
     note        TEXT NOT NULL DEFAULT '',
     UNIQUE (provider, tx_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mpay_order ON market_payments(order_id);
+CREATE TABLE IF NOT EXISTS market_claim_rejections (
+    order_id    INTEGER PRIMARY KEY REFERENCES market_orders(id) ON DELETE CASCADE,
+    rejected_at INTEGER NOT NULL                      -- chủ app từ chối lời báo «Tôi đã chuyển khoản»
 );
 CREATE TABLE IF NOT EXISTS creator_vault (
     id          INTEGER PRIMARY KEY,
@@ -181,11 +190,27 @@ def check_amount(value, low: int, high: int, error: str) -> int:
     return value
 
 
+# Đơn nhận đủ tiền nhưng không giao được → đơn "refund"; các khoản tiền của đơn ghi kết quả này
+GONE = ("sheet_gone", "request_gone", "duplicate_order")
+# Đơn o đã nhận một phần tiền (chủ app chưa hoàn)
+_PART_PAID = ("EXISTS (SELECT 1 FROM market_payments p WHERE p.order_id = o.id AND p.result = 'underpaid' "
+              "AND p.resolved_at IS NULL AND p.received_at > ?)")
+
+
 def sheet_awaits_payment(c, sheet_id: int, now: int) -> bool:
-    """Sheet có đơn đã báo chuyển khoản hoặc đơn chưa trả còn mới (đơn bỏ quên lâu ngày thì không tính)."""
-    return bool(c.execute("SELECT 1 FROM market_orders WHERE sheet_id = ? AND status = 'pending' "
-                          "AND (created_at > ? OR claimed_at > ?) LIMIT 1",
-                          (sheet_id, now - UNPAID_GUARD_SECONDS, now - CLAIM_GUARD_SECONDS)).fetchone())
+    """Sheet có đơn đã báo chuyển khoản / đã nhận một phần tiền, hoặc đơn chưa trả còn mới (đơn bỏ quên lâu ngày thì
+    không tính)."""
+    old = now - CLAIM_GUARD_SECONDS
+    return bool(c.execute("SELECT 1 FROM market_orders o WHERE o.sheet_id = ? AND o.status = 'pending' "
+                          f"AND (o.created_at > ? OR o.claimed_at > ? OR {_PART_PAID}) LIMIT 1",
+                          (sheet_id, now - UNPAID_GUARD_SECONDS, old, old)).fetchone())
+
+
+def request_awaits_payment(c, request_id: int, now: int) -> bool:
+    """Lời xin có đơn thưởng đã báo chuyển khoản / đã nhận một phần tiền (đơn chưa trả gì thì không tính)."""
+    old = now - CLAIM_GUARD_SECONDS
+    return bool(c.execute("SELECT 1 FROM market_orders o WHERE o.request_id = ? AND o.status = 'pending' "
+                          f"AND (o.claimed_at > ? OR {_PART_PAID}) LIMIT 1", (request_id, old, old)).fetchone())
 
 
 def clear_settled(c) -> None:
@@ -445,16 +470,16 @@ class MarketStore:
             sheet = self.community.get(sheet_id, include_hidden=True)
             bought = self.bought(buyer_id, sheet["id"])
             claimed = None if bought else c.execute(
-                "SELECT id FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind = 'sheet' "
-                "AND status = 'pending' AND claimed_at IS NOT NULL ORDER BY id DESC LIMIT 1",
-                (buyer_id, sheet["id"])).fetchone()
+                "SELECT o.id FROM market_orders o WHERE o.buyer_id = ? AND o.sheet_id = ? AND o.kind = 'sheet' "
+                f"AND o.status = 'pending' AND (o.claimed_at IS NOT NULL OR {_PART_PAID}) ORDER BY o.id DESC LIMIT 1",
+                (buyer_id, sheet["id"], 0)).fetchone()
             if not claimed:
                 self._check_for_sale(buyer_id, sheet, bought)
             row = claimed or c.execute(
                 "SELECT id, amount FROM market_orders WHERE buyer_id = ? AND sheet_id = ? AND kind = 'sheet' "
                 "AND status = 'pending' ORDER BY id DESC LIMIT 1", (buyer_id, sheet["id"])).fetchone()
             if claimed or (row and row["amount"] == sheet["price"]):
-                # dùng lại đơn đang chờ (nội dung CK không đổi); đã báo chuyển khoản → giữ cả số tiền cũ dù giá đã đổi
+                # dùng lại đơn đang chờ (nội dung CK không đổi); đã báo CK / trả một phần → giữ cả số tiền cũ dù giá đã đổi
                 order_id = row["id"]
             else:
                 if row:  # creator đã đổi giá → huỷ đơn cũ, tạo đơn theo giá mới
@@ -483,25 +508,31 @@ class MarketStore:
         raise LicenseError("package_discontinued", 410)
 
     def add_bounty(self, buyer_id: int, request_id, amount) -> dict:
-        """Gắn thưởng vào lời xin sheet của chính mình (chưa có sheet, chưa có thưởng)."""
+        """Gắn thưởng vào lời xin sheet của chính mình (chưa có sheet, chưa có thưởng). Đơn thưởng đã báo chuyển khoản
+        hoặc đã nhận một phần tiền: trả lại đúng đơn đó, giữ số tiền cũ (như buy_sheet)."""
         amount = check_amount(amount, MIN_BOUNTY, MAX_BOUNTY, "bad_bounty")
-        req = self.community._get_request(request_id)
-        if req["user_id"] != buyer_id:
-            raise LicenseError("not_found", 404)
-        if req["sheet_id"]:
-            raise LicenseError("request_filled", 409)
         with self.db._tx() as c:
-            rows = c.execute("SELECT id, status FROM market_orders WHERE request_id = ? AND kind = 'bounty' "
-                             "AND status IN ('pending', 'held', 'disputed', 'released', 'paid_out')",
-                             (req["id"],)).fetchall()
+            req = self.community._get_request(request_id)
+            if req["user_id"] != buyer_id:
+                raise LicenseError("not_found", 404)
+            rows = c.execute(f"SELECT o.id, o.status, (o.claimed_at IS NOT NULL OR {_PART_PAID}) AS locked "
+                             "FROM market_orders o WHERE o.request_id = ? AND o.kind = 'bounty' "
+                             "AND o.status IN ('pending', 'held', 'disputed', 'released', 'paid_out') ORDER BY o.id DESC",
+                             (0, req["id"])).fetchall()
+            locked = [r["id"] for r in rows if r["status"] == "pending" and r["locked"]]
             if any(r["status"] != "pending" for r in rows):
                 raise LicenseError("bounty_exists", 409)
-            for r in rows:  # đổi số tiền khi chưa trả → huỷ đơn cũ
-                c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
-                          (self.now(), r["id"]))
-            self._check_pending_limit(c, buyer_id)
-            order_id = self._insert(c, kind="bounty", buyer_id=buyer_id, request_id=req["id"], amount=amount,
-                                    title=req["title"])
+            if locked:
+                order_id = locked[0]
+            else:
+                if req["sheet_id"]:
+                    raise LicenseError("request_filled", 409)
+                for r in rows:  # đổi số tiền khi chưa trả → huỷ đơn cũ
+                    c.execute("UPDATE market_orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
+                              (self.now(), r["id"]))
+                self._check_pending_limit(c, buyer_id)
+                order_id = self._insert(c, kind="bounty", buyer_id=buyer_id, request_id=req["id"], amount=amount,
+                                        title=req["title"])
         return self.order_for(buyer_id, order_id)
 
     def active_bounty(self, request_id: int):
@@ -632,14 +663,30 @@ class MarketStore:
             out.update(self._received(row))
             claimed = row["status"] == "pending" and row["claimed_at"] is not None
             out["cancel_after"] = row["claimed_at"] + CLAIM_WAIT_SECONDS if claimed else None
+            out["claim_rejected_at"] = self._rejected_at(row["id"]) if row["status"] == "cancelled" else None
+            out["can_download"] = self._can_download(row)
         return out
+
+    def _rejected_at(self, order_id: int) -> int | None:
+        row = self._c.execute("SELECT rejected_at FROM market_claim_rejections WHERE order_id = ?", (order_id,)).fetchone()
+        return row["rejected_at"] if row else None
+
+    def _can_download(self, order) -> bool:
+        """Người mua tải được ngay qua /api/market/file (kể cả khi sheet không còn trong danh sách công khai)."""
+        if order["status"] not in OWNED or order["sheet_id"] is None:
+            return False
+        row = self._c.execute("SELECT id, status, reviewed FROM sheets WHERE id = ?", (order["sheet_id"],)).fetchone()
+        return bool(row and self.community.open_to_buyers(row))
+
+    def _part_sum(self, order_id: int) -> int:
+        return self._c.execute("SELECT COALESCE(SUM(amount), 0) FROM market_payments WHERE order_id = ? "
+                               "AND result = 'underpaid' AND resolved_at IS NULL", (order_id,)).fetchone()[0]
 
     def _received(self, order) -> dict:
         """Tiền đã về nhưng chưa đủ (đơn chờ / đã huỷ; khoản chủ app đã xử lý thì thôi tính). Đơn khác → None."""
         if order["status"] not in ("pending", "cancelled"):
             return {"amount_received": None, "amount_missing": None}
-        got = self._c.execute("SELECT COALESCE(SUM(amount), 0) FROM market_payments WHERE order_id = ? "
-                              "AND result = 'underpaid' AND resolved_at IS NULL", (order["id"],)).fetchone()[0]
+        got = self._part_sum(order["id"])
         return {"amount_received": got,
                 "amount_missing": max(order["amount"] - got, 0) if order["status"] == "pending" else None}
 
@@ -652,8 +699,10 @@ class MarketStore:
 
     def purchases(self, user_id: int) -> list:
         self.tick()
-        rows = self._c.execute("SELECT * FROM market_orders WHERE buyer_id = ? AND status != 'cancelled' "
-                               "ORDER BY id DESC LIMIT 200", (user_id,)).fetchall()
+        # Đơn đã huỷ chỉ hiện khi người mua cần biết: bị từ chối lời báo CK, hoặc web còn giữ một phần tiền
+        rows = self._c.execute("SELECT o.* FROM market_orders o WHERE o.buyer_id = ? AND (o.status != 'cancelled' "
+                               f"OR o.id IN (SELECT order_id FROM market_claim_rejections) OR {_PART_PAID}) ORDER BY o.id DESC LIMIT 200",
+                               (user_id, 0)).fetchall()
         return [self._order(r, user_id) for r in rows]
 
     def sales(self, user_id: int) -> dict:
@@ -683,10 +732,10 @@ class MarketStore:
 
     # ------------------------------------------------------------ tiền về
 
-    def _mark_paid(self, c, order, now: int, note: str) -> str:
+    def _mark_paid(self, c, order, now: int, note: str, total: int) -> str:
         """Đơn đã nhận đủ tiền (trong giao dịch `c`): sheet → held (+ hạn khiếu nại), thưởng → held (chờ nộp sheet),
-        gói → mở khoá ngay (done). Trả "paid", "already" (tài khoản đã có gói từ trước → cần hoàn tiền) hoặc
-        "sheet_gone" (sheet không giao được nữa → chờ hoàn tiền, chủ app thấy trong đơn cần xử lý)."""
+        gói → mở khoá ngay (done). Trả "paid", "already" (tài khoản đã có gói từ trước → cần hoàn tiền) hoặc 1 mã GONE
+        (không giao được nữa / mua trùng → chờ hoàn tiền, chủ app thấy trong đơn cần xử lý). total = tiền đã nhận."""
         if order["kind"] == "package":
             if c.execute("SELECT 1 FROM licenses WHERE user_id = ? AND status = 'active' AND activated_at IS NOT NULL",
                          (order["buyer_id"],)).fetchone():
@@ -697,14 +746,29 @@ class MarketStore:
             c.execute("UPDATE market_orders SET status = 'done', paid_at = ?, updated_at = ? WHERE id = ?",
                       (now, now, order["id"]))
             return "paid"
-        if order["kind"] == "sheet" and not self._deliverable(c, order):
+        gone = self._undeliverable(c, order)
+        if gone:
+            why = {"sheet_gone": "sheet không còn", "request_gone": "lời xin sheet không còn",
+                   "duplicate_order": "đã trả bằng đơn khác"}[gone]
             c.execute("UPDATE market_orders SET status = 'refund', paid_at = ?, note = ?, updated_at = ? WHERE id = ?",
-                      (now, "sheet không còn — hoàn tiền, người mua liên hệ chủ app", now, order["id"]))
-            return "sheet_gone"
+                      (now, f"{why} — hoàn {total}đ, người mua liên hệ chủ app", now, order["id"]))
+            return gone
         release = now + HOLD_SECONDS if order["kind"] == "sheet" else None
-        c.execute("UPDATE market_orders SET status = 'held', paid_at = ?, release_at = ?, updated_at = ? WHERE id = ?",
+        c.execute("UPDATE market_orders SET status = 'held', paid_at = ?, release_at = ?, updated_at = ?, "
+                  "note = CASE WHEN id IN (SELECT order_id FROM market_claim_rejections) THEN '' ELSE note END WHERE id = ?",
                   (now, release, now, order["id"]))
         return "paid"
+
+    def _undeliverable(self, c, order) -> str:
+        """Mã GONE nếu nhận tiền xong cũng không giao được, hoặc người mua đã có bằng đơn khác (vd đơn cũ bị huỷ, đặt lại
+        đơn mới rồi cả 2 khoản cùng về — không trả creator 2 lần). Giao được → ""."""
+        if order["kind"] == "sheet":
+            if not self._deliverable(c, order):
+                return "sheet_gone"
+            return "duplicate_order" if self.bought(order["buyer_id"], order["sheet_id"]) else ""
+        if order["request_id"] is None:
+            return "request_gone"
+        return "duplicate_order" if self.active_bounty(order["request_id"]) else ""
 
     def _deliverable(self, c, order) -> bool:
         """Trả tiền xong người mua có tải được không: sheet còn, không bị chủ app ẩn / gỡ, creator còn tài khoản."""
@@ -731,24 +795,34 @@ class MarketStore:
                     break
             if order is None:
                 return None  # có chữ SKM nhưng không phải đơn nào → để luồng cũ ghi "unmatched"
+            excess = 0
             if order["status"] not in ("pending", "cancelled"):
                 result = "already"
-            elif amount < order["amount"]:
-                result = "underpaid"
             else:
-                result = self._mark_paid(c, order, now, f"{provider} #{tx_id}")
-            c.execute("INSERT INTO market_payments (provider, tx_id, amount, content, reference, order_id, result, "
-                      "received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                      (provider, tx_id, int(amount), (content or "")[:300], (reference or "")[:64], order["id"],
-                       result, now))
+                total = self._part_sum(order["id"]) + int(amount)   # cộng các lần chuyển trước của đơn này
+                if total < order["amount"]:
+                    result = "underpaid"
+                else:
+                    result = self._mark_paid(c, order, now, f"{provider} #{tx_id}", total)
+                    c.execute("UPDATE market_payments SET result = ? WHERE order_id = ? AND result = 'underpaid' "
+                              "AND resolved_at IS NULL", (result, order["id"]))
+                    if result == "paid":
+                        excess = total - order["amount"]
+            insert = ("INSERT INTO market_payments (provider, tx_id, amount, content, reference, order_id, result, "
+                      "received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            rest = ((content or "")[:300], (reference or "")[:64], order["id"])
+            c.execute(insert, (provider, tx_id, int(amount), *rest, result, now))
+            if excess:  # chuyển dư → dòng riêng để chủ app thấy số cần hoàn
+                c.execute(insert, ("excess", f"{provider}:{tx_id}", excess, *rest, "overpaid", now))
             return {"result": result, "order": order["code"]}
 
     # ------------------------------------------------------------ chủ app
 
     def admin_orders(self, status: str = "") -> list:
         self.tick()
-        if status == "attention":   # việc cần làm: chờ CK đã báo chuyển, khiếu nại, chờ hoàn tiền
-            where = "WHERE (o.status = 'pending' AND o.claimed_at IS NOT NULL) OR o.status IN ('disputed', 'refund')"
+        if status == "attention":   # chờ CK đã báo chuyển, khiếu nại, chờ hoàn tiền, có khoản tiền chưa xử lý
+            where = ("WHERE (o.status = 'pending' AND o.claimed_at IS NOT NULL) OR o.status IN ('disputed', 'refund') "
+                     "OR o.id IN (SELECT order_id FROM market_payments WHERE result != 'paid' AND resolved_at IS NULL)")
         elif status:
             where = "WHERE o.status = ?"
         else:
@@ -760,11 +834,16 @@ class MarketStore:
             item = self._order(r)
             item["code"] = ORDER_PREFIX + r["code"]
             item["refund_info"] = r["refund_info"]
+            item["claim_rejected_at"] = self._rejected_at(r["id"])
+            item["unresolved_amount"] = self._c.execute(  # tiền của đơn chủ app còn phải xử lý (thiếu / dư / trả trùng)
+                "SELECT COALESCE(SUM(amount), 0) FROM market_payments WHERE order_id = ? AND result != 'paid' "
+                "AND resolved_at IS NULL", (r["id"],)).fetchone()[0]
             out.append(item)
         return out
 
     def admin_mark_paid(self, order_id: int, note: str = "") -> str:
-        """Chủ app đối chiếu sao kê, xác nhận đơn đã nhận đủ tiền (khi chưa bật SePay / khách ghi sai nội dung)."""
+        """Chủ app đối chiếu sao kê, xác nhận đơn đã nhận đủ tiền (khi chưa bật SePay / khách ghi sai nội dung).
+        Khoản thiếu đã tự khớp trước đó vẫn để «chưa xử lý»: máy chủ không biết nó nằm trong số đủ này hay là tiền thừa."""
         now = self.now()
         with self.db._tx() as c:
             order = c.execute("SELECT * FROM market_orders WHERE id = ?", (order_id,)).fetchone()
@@ -772,7 +851,7 @@ class MarketStore:
                 raise LicenseError("not_found", 404)
             if order["status"] not in ("pending", "cancelled"):
                 raise LicenseError("order_changed", 409)
-            result = self._mark_paid(c, order, now, "chủ app xác nhận")
+            result = self._mark_paid(c, order, now, "chủ app xác nhận", order["amount"])
             c.execute("INSERT INTO market_payments (provider, tx_id, amount, content, order_id, result, received_at, "
                       "note) VALUES ('admin', ?, ?, '', ?, ?, ?, ?)",
                       (f"order-{order_id}-{now}-{secrets.token_hex(3)}", order["amount"], order_id, result, now,
@@ -783,7 +862,9 @@ class MarketStore:
 
     def admin_resolve(self, order_id: int, action: str, note: str = "") -> None:
         """Khiếu nại: release (trả creator) | refund (hoàn người mua) | reopen (thưởng: mở lại cho người khác nộp).
-        Đơn chờ hoàn (refund): refunded = đã hoàn tiền xong."""
+        Đơn chờ hoàn (refund): refunded = đã hoàn tiền xong.
+        Đơn chờ, đã báo chuyển khoản: reject_claim = không thấy tiền → huỷ đơn (hết chờ cho cả người mua lẫn creator; người
+        mua thấy claim_rejected_at + note). Đã nhận một phần tiền → order_part_paid: hoàn / xử lý khoản đó trước."""
         now = self.now()
         note = _clean(note, 200)
         with self.db._tx() as c:
@@ -806,6 +887,15 @@ class MarketStore:
             elif action == "refunded" and st == "refund":
                 c.execute("UPDATE market_orders SET status = 'refunded', note = ?, updated_at = ? WHERE id = ?",
                           (note or order["note"], now, order_id))
+                marks = ",".join("?" * len(GONE))   # các khoản của đơn này nằm trong số vừa hoàn
+                c.execute("UPDATE market_payments SET resolved_at = ?, note = ? WHERE order_id = ? "
+                          f"AND resolved_at IS NULL AND result IN ({marks})", (now, note, order_id, *GONE))
+            elif action == "reject_claim" and st == "pending" and order["claimed_at"] is not None:
+                if self._part_sum(order_id):
+                    raise LicenseError("order_part_paid", 409)
+                c.execute("UPDATE market_orders SET status = 'cancelled', note = ?, updated_at = ? WHERE id = ?",
+                          (note or "chủ app chưa thấy tiền về", now, order_id))
+                c.execute("INSERT INTO market_claim_rejections (order_id, rejected_at) VALUES (?, ?)", (order_id, now))
             else:
                 raise LicenseError("order_changed", 409)
             clear_settled(c)
@@ -860,7 +950,7 @@ class MarketStore:
         return {"id": pid, "total": total}
 
     def admin_payments(self) -> list:
-        """Giao dịch chợ chưa khớp (thiếu tiền / trả trùng) chưa xử lý."""
+        """Giao dịch chợ chưa khớp (thiếu / dư tiền, trả trùng, không giao được) chưa xử lý."""
         rows = self._c.execute("SELECT p.*, o.code FROM market_payments p LEFT JOIN market_orders o ON o.id = p.order_id "
                                "WHERE p.result != 'paid' AND p.resolved_at IS NULL ORDER BY p.id DESC LIMIT 200").fetchall()
         return [{"id": r["id"], "provider": r["provider"], "amount": r["amount"], "content": r["content"],

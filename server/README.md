@@ -92,7 +92,14 @@ phân biệt. Mọi việc của chủ app làm trên trang web **#/admin**:
 - **Giao dịch** (mặc định lọc «Cần xử lý»): đơn khách báo «đã chuyển khoản» mà chưa tự khớp (chưa bật SePay / ghi sai
   nội dung) → đối chiếu sao kê rồi bấm **Đã nhận tiền**. Khiếu nại → **Trả creator** / **Hoàn tiền** (thưởng: **Mở lại
   cho creator khác**). Đơn chờ hoàn → chuyển trả vào tài khoản khách ghi rồi bấm **Đã hoàn xong**. Cuối thẻ có danh
-  sách tiền vào chưa khớp (thiếu tiền / trả trùng).
+  sách tiền vào chưa khớp (thiếu / dư tiền, trả trùng); đơn có khoản như vậy cũng nằm trong «Cần xử lý» (`unresolved_amount`).
+  Chuyển nhiều lần thì các khoản cộng dồn, đủ giá là đơn tự khớp; phần dư thành dòng `overpaid` để hoàn.
+  Khách báo đã chuyển mà không có tiền: `market-resolve` với `action: reject_claim` → đơn huỷ, khách thấy lý do, creator xoá
+  được sheet; tiền về sau vẫn vào đơn (hoặc «chờ hoàn» nếu khách đã trả đơn khác). Đơn đã nhận một phần tiền thì không từ chối
+  được (`order_part_paid`): hoàn và đánh dấu xử lý khoản đó trước. Bấm **Đã nhận tiền** cho đơn đã có một phần tiền: khoản
+  đó vẫn ở danh sách chưa xử lý để bạn kiểm rồi đánh dấu.
+  Nếu đơn đó có sheet đã mất (đơn chuyển «chờ hoàn»), tổng «chưa xử lý» tính cả khoản một phần lẫn số tiền đủ của đơn (vd đơn 20.000đ,
+  đã nhận 15.000đ: hiện 35.000đ): kiểm sao kê rồi hoàn đúng số thật, đừng hoàn theo con số này.
 - **Trả creator**: tiền đã xác nhận gộp theo creator, kèm QR VietQR tới tài khoản creator (cần creator khai mã BIN).
   Chuyển xong bấm **Đã trả**.
 

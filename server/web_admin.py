@@ -22,7 +22,7 @@ API (POST, JSON; trừ login, mọi route cần {token, admin_token}):
     /api/admin/overview       {}                               → {users, sheets, community, pending}
     /api/admin/sheets         {status, reported, q, page}      → {items, page, pages, total}
     /api/admin/sheet-reports  {id}                             → {items: [{user, reason, note, created_at}]}
-    /api/admin/sheet-status   {id, status: public|hidden|removed} → {}
+    /api/admin/sheet-status   {id, status: public|hidden|removed} → {status: trạng thái thật sau khi đổi}
     /api/admin/sheet-delete   {id}                             → {}
     /api/admin/comments       {sheet_id, user}                 → {items}
     /api/admin/comment-delete {id}                             → {}
@@ -46,7 +46,7 @@ Chợ sheet (market.py):
     /api/admin/creator-decide {username, status: approved|rejected|revoked, reason} → {}
     /api/admin/market-orders  {status: attention|pending|held|disputed|released|paid_out|refund|refunded|""} → {items}
     /api/admin/market-paid    {id, note}                       → {result}  (đã đối chiếu sao kê: đơn nhận đủ tiền)
-    /api/admin/market-resolve {id, action: release|refund|reopen|refunded, note} → {}
+    /api/admin/market-resolve {id, action: release|refund|reopen|refunded|reject_claim, note} → {}
     /api/admin/payouts        {}                               → {items}  (tiền chờ trả, gộp theo creator)
     /api/admin/payout         {username, ids, note}            → {id, total}  (đã chuyển tiền cho creator)
     /api/admin/market-payments {}                              → {items}  (tiền vào chưa khớp: thiếu / trả trùng)
@@ -331,9 +331,9 @@ class AdminApi:
             sheet_id, status = _int(body.get("id")), body.get("status")
             if status not in SHEET_STATUSES:
                 raise LicenseError("bad_request")
-            s.admin_set_status(sheet_id, status)
+            status = s.admin_set_status(sheet_id, status)
             self.audit(ip, who, "sheet_status", id=sheet_id, status=status)
-            return {}
+            return {"status": status}
         if route == "/api/admin/sheet-delete":
             sheet_id = _int(body.get("id"))
             s.admin_delete(sheet_id)
@@ -443,7 +443,7 @@ class AdminApi:
             return {"result": result}
         if name == "market-resolve":
             order_id, action = _int(body.get("id")), body.get("action")
-            if action not in ("release", "refund", "reopen", "refunded"):
+            if action not in ("release", "refund", "reopen", "refunded", "reject_claim"):
                 raise LicenseError("bad_request")
             m.admin_resolve(order_id, action, _str(body.get("note")))
             self.audit(ip, who, "market_" + action, id=order_id)
