@@ -6,7 +6,6 @@ Chạy: python -m unittest tests.test_qa_market_desktop -v
 
 import re
 import string
-import subprocess
 import sys
 import threading
 import time
@@ -485,18 +484,15 @@ def page_wrapper(page, root):
 # ---------------------------------------------------------------- i18n
 
 class I18nTest(unittest.TestCase):
-    def new_keys(self):
-        old = subprocess.run(["git", "show", "HEAD:i18n.py"], cwd=ROOT, capture_output=True).stdout.decode("utf-8")
-        ns = {}
-        exec(compile(old, "old_i18n", "exec"), ns)  # noqa: S102 (mã của repo ở HEAD)
-        return [k for k in i18n.STRINGS if k not in ns["STRINGS"]]
+    def market_keys(self):
+        return [k for k in i18n.STRINGS if k.startswith("mk_")]
 
     @staticmethod
     def holders(s):
         return sorted(f[1] for f in string.Formatter().parse(s) if f[1] is not None)
 
-    def test_new_keys_both_languages_same_placeholders(self):
-        keys = self.new_keys()
+    def test_market_keys_both_languages_same_placeholders(self):
+        keys = self.market_keys()
         self.assertGreaterEqual(len(keys), 9)
         for k in keys:
             vi, en = i18n.STRINGS[k]
@@ -512,7 +508,7 @@ class I18nTest(unittest.TestCase):
         for lang in ("vi", "en"):
             i18n.set_language(lang)
             try:
-                for k in self.new_keys():
+                for k in self.market_keys():
                     kw = {h: "X" for h in self.holders(i18n.STRINGS[k][0])}
                     self.assertIn("X" if kw else i18n.STRINGS[k][0 if lang == "vi" else 1][:3], i18n.t(k, **kw) or "X")
             finally:

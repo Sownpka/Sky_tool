@@ -3,7 +3,6 @@ QA độc lập F24 T53 (vòng 3): «Đơn đã mua», «Thanh toán tiếp», �
 MarketPage thật trên cửa sổ Tk ẩn, client giả (không mạng). Chạy: python -m unittest tests.test_qa_market_desktop2 -v
 """
 
-import subprocess
 import sys
 import threading
 import time
@@ -554,10 +553,7 @@ class DialogFlowTest(Base):
 class I18nTest(unittest.TestCase):
     def test_keys(self):
         import string
-        old = subprocess.run(["git", "show", "HEAD:i18n.py"], cwd=ROOT, capture_output=True).stdout.decode("utf-8")
-        ns = {}
-        exec(compile(old, "old_i18n", "exec"), ns)  # noqa: S102
-        new = [k for k in i18n.STRINGS if k not in ns["STRINGS"]]
+        new = [k for k in i18n.STRINGS if k.startswith("mk_")]
         self.assertGreaterEqual(len(new), 15)
         hold = lambda s: sorted(f[1] for f in string.Formatter().parse(s) if f[1] is not None)  # noqa: E731
         for k in new:
